@@ -1,7 +1,19 @@
-// Auto-detects the base URL so the app works both locally, over LAN, and when deployed
-const API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.origin)
-    ? `${window.location.origin}/api`
-    : 'http://localhost:3000/api';
+// If deploying Frontend on Vercel and Backend on Railway, paste your Railway URL here:
+// Example: const REMOTE_BACKEND_URL = 'https://placement-tracker-production.up.railway.app';
+const REMOTE_BACKEND_URL = '';
+
+// Auto-detects the API URL:
+// 1. Uses REMOTE_BACKEND_URL if specified
+// 2. Otherwise auto-detects from window.location.origin (for Railway fullstack or local running)
+const API_BASE_URL = (() => {
+    if (REMOTE_BACKEND_URL && REMOTE_BACKEND_URL.trim()) {
+        return `${REMOTE_BACKEND_URL.replace(/\/+$/, '')}/api`;
+    }
+    if (typeof window !== 'undefined' && window.location && window.location.origin) {
+        return `${window.location.origin}/api`;
+    }
+    return 'http://localhost:3000/api';
+})();
 
 /**
  * Safely parse JSON from a fetch Response.
