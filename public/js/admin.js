@@ -1,30 +1,43 @@
 /* =========================================================
-    Placement Tracker Admin Panel JS
+    Placement Tracker Admin Panel Controller (Enterprise)
    ========================================================= */
 
-// ---------- Auth Guard ----------
 const adminUser = JSON.parse(localStorage.getItem('user'));
-if (!adminUser || adminUser.role !== 'admin') {
-    localStorage.setItem('adminRedirect', 'yes');
+const adminToken = localStorage.getItem('token');
+if (!adminUser || !adminToken || (adminUser.role || '').toLowerCase() !== 'admin') {
     window.location.href = 'index.html';
 }
 
-// ---------- Toast System ----------
+let activeWorkspaceYearId = null;
+let academicYearsCache = [];
+let branchesCache = [];
+let companiesCache = [];
+let drivesCache = [];
+let sessionsCache = [];
+let visitsCache = [];
+let allStudentsCache = [];
+let allAppsCache = [];
+let allRankingsCache = [];
+let rubricsCache = {};
+let selectedStudentIds = new Set();
+
+function escapeAdmin(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
 function toast(msg, type = 'info') {
     const container = document.getElementById('toast-admin');
     const el = document.createElement('div');
-    const icon = {
-        success: 'fa-check-circle', error: 'fa-times-circle',
-        warning: 'fa-exclamation-triangle', info: 'fa-info-circle'
-    }[type] || 'fa-info-circle';
+    const icon = { success: 'fa-check-circle', error: 'fa-times-circle', warning: 'fa-exclamation-triangle', info: 'fa-info-circle' }[type] || 'fa-info-circle';
     el.className = `toast-item toast-${type}`;
-    el.innerHTML = `<i class="fas ${icon}"></i>${msg}<span onclick="this.parentElement.remove()"
-        style="margin-left:auto; cursor:pointer; opacity:0.6; font-size:0.9rem;">&#x2715;</span>`;
+    el.innerHTML = `<i class="fas ${icon}"></i><span style="flex:1;">${escapeAdmin(msg)}</span><span onclick="this.parentElement.remove()" style="cursor:pointer;opacity:0.6;">&#x2715;</span>`;
     container.appendChild(el);
-    setTimeout(() => { el.style.animation = 'slideOut 0.3s ease forwards'; el.addEventListener('animationend', () => el.remove()); }, 4000);
+    setTimeout(() => el.remove(), 4500);
 }
 
-// ---------- Dark Mode ----------
 function adminToggleDark() {
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
     const next = dark ? 'light' : 'dark';
@@ -33,224 +46,507 @@ function adminToggleDark() {
     document.getElementById('darkIcon').className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
     document.getElementById('darkLabel').textContent = next === 'dark' ? 'Light Mode' : 'Dark Mode';
 }
-(function initAdminTheme() {
-    const saved = localStorage.getItem('adminTheme') || 'light';
-    document.documentElement.setAttribute('data-theme', saved);
-    if (saved === 'dark') {
-        document.getElementById('darkIcon').className = 'fas fa-sun';
-        document.getElementById('darkLabel').textContent = 'Light Mode';
-    }
-})();
-
-// ---------- Tab Switching ----------
-function switchTab(tabName) {
-    ['post-job', 'students', 'apply-student', 'applicants', 'rankings', 'stats'].forEach(t => {
-        const el = document.getElementById(`tab-${t}`);
-        if (el) el.classList.add('hidden');
-    });
-    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-    document.getElementById(`tab-${tabName}`).classList.remove('hidden');
-
-    const idx = { 'post-job': 0, 'students': 1, 'apply-student': 2, 'applicants': 3, 'rankings': 4, 'stats': 5 }[tabName];
-    const navItems = document.querySelectorAll('.nav-item');
-    if (navItems[idx]) navItems[idx].classList.add('active');
-
-    if (tabName === 'applicants') loadAllApplications();
-    if (tabName === 'stats') loadAdminStats();
-    if (tabName === 'students') loadStudents();
-    if (tabName === 'apply-student') loadApplyDropdowns();
-    if (tabName === 'rankings') loadRankings();
-}
 
 function logout() {
     localStorage.clear();
     window.location.href = 'index.html';
 }
 
-// ---------- 1. POST JOB ----------
-document.getElementById('postJobForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    const company_name = document.getElementById('jobCompany').value.trim();
-    const role_title = document.getElementById('jobRole').value.trim();
-    const stipend = document.getElementById('jobStipend').value.trim();
-    const duration = document.getElementById('jobDuration').value.trim();
-    const mode = document.getElementById('jobMode').value;
-    const type = document.getElementById('jobType').value;
-    const location = document.getElementById('jobLocation').value.trim();
-    const deadline = document.getElementById('jobDeadline').value;
-    const rawSkills = document.getElementById('jobSkills').value;
-
-    if (!mode || !type) { toast('Please select a Mode and Type.', 'warning'); return; }
-
-    const required_skills = rawSkills
-        ? rawSkills.split(',').map(s => s.trim()).filter(Boolean)
-        : [];
-
-    const btn = e.submitter;
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Publishing...';
-
-    try {
-        const res = await authenticatedFetch('/internships', {
-            method: 'POST',
-            body: JSON.stringify({ company_name, role_title, stipend, duration, mode, type, location, deadline, required_skills })
-        });
-        const data = await safeJson(res);
-        if (res.ok) {
-            toast(`"${role_title}" at ${company_name} posted successfully!`, 'success');
-            document.getElementById('postJobForm').reset();
-        } else {
-            toast('Error: ' + getErrorMessage(data, 'Failed to post'), 'error');
-        }
-    } catch (err) {
-        console.error(err);
-        toast('Network error. Please try again.', 'error');
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-paper-plane"></i> Publish Opportunity';
+document.addEventListener('DOMContentLoaded', async () => {
+    const saved = localStorage.getItem('adminTheme') || 'light';
+    document.documentElement.setAttribute('data-theme', saved);
+    if (saved === 'dark') {
+        document.getElementById('darkIcon').className = 'fas fa-sun';
+        document.getElementById('darkLabel').textContent = 'Light Mode';
     }
+    await Promise.all([loadAcademicYears(), loadBranches(), loadCompanies()]);
+    await loadWorkspaceContext();
+    bindForms();
 });
 
-// ---------- 2. LOAD APPLICATIONS ----------
-let allAppsCache = [];
+// =========================================================
+// ACADEMIC YEARS & WORKSPACE CONTEXT
+// =========================================================
+async function loadAcademicYears() {
+    try {
+        const res = await authenticatedFetch('/academic-years');
+        const json = await safeJson(res);
+        academicYearsCache = Array.isArray(json.data) ? json.data : [];
 
-async function loadAllApplications() {
-    const tbody = document.getElementById('adminAppList');
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:3rem; color:#94a3b8;">
-        <i class="fas fa-spinner fa-spin fa-2x"></i><br><br>Loading applications...</td></tr>`;
+        const sel = document.getElementById('globalYearSelect');
+        if (sel && academicYearsCache.length) {
+            if (!activeWorkspaceYearId) {
+                const active = academicYearsCache.find(y => y.is_active) || academicYearsCache[0];
+                activeWorkspaceYearId = active.id;
+            }
+            sel.innerHTML = academicYearsCache.map(y =>
+                `<option value="${y.id}" ${y.id === activeWorkspaceYearId ? 'selected' : ''}>AY ${escapeAdmin(y.label)}${y.is_active ? ' (Active)' : ''}</option>`
+            ).join('');
+            updateActiveYearTag();
+        }
+        renderYearFolders();
+    } catch (e) {
+        toast('Failed to load academic years.', 'error');
+    }
+}
+
+function updateActiveYearTag() {
+    const yr = academicYearsCache.find(y => y.id === activeWorkspaceYearId);
+    const tag = document.getElementById('globalActiveTag');
+    if (tag) tag.classList.toggle('hidden', !(yr && yr.is_active));
+}
+
+function renderYearFolders() {
+    const grid = document.getElementById('adminYearFoldersGrid');
+    if (!grid) return;
+    grid.innerHTML = academicYearsCache.map(y => `
+        <div class="year-folder-card ${y.is_active ? 'active-year' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <i class="fas fa-folder fa-2x" style="color:${y.is_active ? 'var(--primary)' : '#f59e0b'};"></i>
+                ${y.is_active ? '<span class="tag">Active Year</span>' : `<button class="btn btn-outline" style="padding:3px 9px;font-size:0.74rem;" onclick="activateYear('${y.id}', event)">Set Active</button>`}
+            </div>
+            <h3 style="margin-bottom:6px;">AY ${escapeAdmin(y.label)}</h3>
+            <div style="font-size:0.82rem;color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:12px;">
+                <span>Students: <b>${y.total_students}</b></span>
+                <span>Drives: <b>${y.drives_count}</b></span>
+                <span style="color:#16a34a;">Verified: <b>${y.verified_count}</b></span>
+                <span style="color:#d97706;">Pending: <b>${y.pending_count}</b></span>
+            </div>
+            <button class="btn btn-primary" style="width:100%;justify-content:center;padding:8px;" onclick="openAdminYearFolder('${y.id}')">
+                <i class="fas fa-folder-open"></i> Open Workspace
+            </button>
+        </div>
+    `).join('');
+}
+
+async function openAdminYearFolder(yearId) {
+    activeWorkspaceYearId = yearId;
+    document.getElementById('globalYearSelect').value = yearId;
+    updateActiveYearTag();
+    await loadWorkspaceContext();
+    switchTab('students');
+}
+
+async function onGlobalYearChange() {
+    activeWorkspaceYearId = document.getElementById('globalYearSelect').value;
+    updateActiveYearTag();
+    await loadWorkspaceContext();
+    // Refresh whichever tab is visible
+    const activeNav = document.querySelector('.nav-item.active');
+    if (activeNav) {
+        const id = activeNav.id.replace('anav-', '');
+        if (id && id !== 'years') switchTab(id);
+    }
+}
+
+async function activateYear(yearId, ev) {
+    ev.stopPropagation();
+    try {
+        const res = await authenticatedFetch(`/academic-years/${yearId}/activate`, { method: 'PUT' });
+        const json = await safeJson(res);
+        if (res.ok) {
+            toast(json.message || 'Active year updated!', 'success');
+            await loadAcademicYears();
+        } else {
+            toast(getErrorMessage(json), 'error');
+        }
+    } catch (_) { toast('Error activating year.', 'error'); }
+}
+
+function openCreateYearModal() {
+    document.getElementById('createYearModal').classList.remove('hidden');
+}
+
+function openPromoteModal() {
+    const src = document.getElementById('promSource');
+    const tgt = document.getElementById('promTarget');
+    const opts = academicYearsCache.map(y => `<option value="${y.id}">AY ${escapeAdmin(y.label)}</option>`).join('');
+    src.innerHTML = opts;
+    tgt.innerHTML = opts;
+    if (academicYearsCache.length > 1) tgt.selectedIndex = 1;
+    document.getElementById('promoteModal').classList.remove('hidden');
+}
+
+async function loadWorkspaceContext() {
+    if (!activeWorkspaceYearId) return;
+    try {
+        const [drivesRes, sessRes, visRes] = await Promise.all([
+            authenticatedFetch(`/internships?academic_year_id=${activeWorkspaceYearId}&include_inactive=true`),
+            authenticatedFetch(`/training/sessions?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/visits?academic_year_id=${activeWorkspaceYearId}`),
+        ]);
+        drivesCache = await safeJson(drivesRes, []);
+        const sj = await safeJson(sessRes, {}); sessionsCache = Array.isArray(sj.data) ? sj.data : [];
+        const vj = await safeJson(visRes, {}); visitsCache = Array.isArray(vj.data) ? vj.data : [];
+
+        // Populate Match-to-Drive preset & Bulk target dropdown
+        const md = document.getElementById('fMatchDrive');
+        if (md) {
+            md.innerHTML = '<option value="">Preset: Match to Drive...</option>' +
+                drivesCache.map(d => `<option value="${d.id}">${escapeAdmin(d.company_name)} – ${escapeAdmin(d.role_title)}</option>`).join('');
+        }
+        const bulk = document.getElementById('bulkTargetSelect');
+        if (bulk) {
+            bulk.innerHTML = '<option value="">-- Select Target for Bulk Action --</option>' +
+                `<optgroup label="Drives">${drivesCache.map(d => `<option value="drive:${d.id}">${escapeAdmin(d.company_name)} – ${escapeAdmin(d.role_title)}</option>`).join('')}</optgroup>` +
+                `<optgroup label="Training Sessions">${sessionsCache.map(s => `<option value="training:${s.id}">${escapeAdmin(s.title)} (${escapeAdmin(s.category)})</option>`).join('')}</optgroup>` +
+                `<optgroup label="Industrial Visits">${visitsCache.map(v => `<option value="visit:${v.id}">${escapeAdmin(v.company_name)} (${new Date(v.visit_date).toLocaleDateString()})</option>`).join('')}</optgroup>`;
+        }
+    } catch (_) {}
+}
+
+// =========================================================
+// TAB NAVIGATION
+// =========================================================
+function switchTab(tabName) {
+    const allTabs = ['years', 'students', 'post-job', 'apply-student', 'applicants', 'rankings', 'policies', 'assessments', 'training', 'visits', 'companies', 'stats'];
+    allTabs.forEach(t => {
+        document.getElementById(`tab-${t}`)?.classList.add('hidden');
+        document.getElementById(`anav-${t}`)?.classList.remove('active');
+    });
+    document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
+    document.getElementById(`anav-${tabName}`)?.classList.add('active');
+
+    if (tabName === 'years') loadAcademicYears();
+    if (tabName === 'students') runStudentFilter();
+    if (tabName === 'apply-student') loadApplyDropdowns();
+    if (tabName === 'applicants') loadAllApplications();
+    if (tabName === 'rankings') loadRankings();
+    if (tabName === 'policies') loadPoliciesAndBranches();
+    if (tabName === 'assessments') loadAssessmentsTab();
+    if (tabName === 'training') loadTrainingTab();
+    if (tabName === 'visits') loadVisitsTab();
+    if (tabName === 'companies') loadCompanies();
+    if (tabName === 'stats') loadAdminStats();
+}
+
+// =========================================================
+// BRANCHES & COMPANIES HELPERS
+// =========================================================
+async function loadBranches() {
+    try {
+        const res = await authenticatedFetch('/branches?include_inactive=true');
+        const json = await safeJson(res);
+        branchesCache = Array.isArray(json.data) ? json.data : [];
+        const fSel = document.getElementById('fBranch');
+        if (fSel) {
+            fSel.innerHTML = '<option value="">All Branches</option>' +
+                branchesCache.map(b => `<option value="${b.id}">${escapeAdmin(b.code)} – ${escapeAdmin(b.name)}</option>`).join('');
+        }
+        const bDiv = document.getElementById('adminBranchesList');
+        if (bDiv) {
+            bDiv.innerHTML = branchesCache.map(b => `<span class="tag">${escapeAdmin(b.code)} – ${escapeAdmin(b.name)}</span>`).join('');
+        }
+    } catch (_) {}
+}
+
+async function loadCompanies() {
+    try {
+        const res = await authenticatedFetch('/companies');
+        const json = await safeJson(res);
+        companiesCache = Array.isArray(json.data) ? json.data : [];
+
+        const pjSel = document.getElementById('jobCompanySelect');
+        if (pjSel) {
+            pjSel.innerHTML = '<option value="">-- New / Custom Company --</option>' +
+                companiesCache.map(c => `<option value="${c.id}" data-name="${escapeAdmin(c.name)}" data-loc="${escapeAdmin(c.location)}">${escapeAdmin(c.name)}</option>`).join('');
+        }
+        const commSel = document.getElementById('commCompanySelect');
+        if (commSel) {
+            commSel.innerHTML = '<option value="">-- Select Company --</option>' +
+                companiesCache.map(c => `<option value="${c.id}">${escapeAdmin(c.name)}</option>`).join('');
+        }
+
+        const tbody = document.getElementById('adminCompaniesList');
+        if (tbody) {
+            tbody.innerHTML = companiesCache.length ? companiesCache.map(c => `
+                <tr>
+                    <td><strong>${escapeAdmin(c.name)}</strong></td>
+                    <td>${escapeAdmin(c.industry || '—')}<br><span style="font-size:0.78rem;color:var(--text-muted);">${escapeAdmin(c.location || '')}</span></td>
+                    <td style="font-size:0.82rem;">${escapeAdmin(c.hr_name || '—')}<br>${escapeAdmin(c.hr_email || '')}</td>
+                    <td><span class="tag">${escapeAdmin(c.relationship_status)}</span></td>
+                    <td>${c.drives_count} drives • ${c.comms_count} logs</td>
+                    <td><button class="btn btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="viewCompanyComms('${c.id}', '${escapeAdmin(c.name)}')">View Logs</button></td>
+                </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No companies yet.</td></tr>';
+        }
+    } catch (_) {}
+}
+
+function onPostJobCompanySelect() {
+    const sel = document.getElementById('jobCompanySelect');
+    const opt = sel.options[sel.selectedIndex];
+    if (opt && opt.value) {
+        document.getElementById('jobCompany').value = opt.getAttribute('data-name') || '';
+        const loc = opt.getAttribute('data-loc');
+        if (loc && !document.getElementById('jobLocation').value) document.getElementById('jobLocation').value = loc;
+    }
+}
+
+// =========================================================
+// STUDENTS & MULTI-CRITERIA FILTRATION
+// =========================================================
+function _buildStudentFilterParams() {
+    const params = new URLSearchParams();
+    if (activeWorkspaceYearId) params.append('academic_year_id', activeWorkspaceYearId);
+    const map = [
+        ['q', 'fSearch'], ['branch_ids', 'fBranch'], ['study_years', 'fStudyYear'],
+        ['dse_mode', 'fDse'], ['min_tenth', 'fMin10'], ['min_twelfth_or_diploma', 'fMin12'],
+        ['min_aggregate', 'fMinAgg'], ['min_cgpa', 'fMinCgpa'], ['atkt_filter', 'fAtkt'],
+        ['verification_status', 'fVerif'], ['career_preference', 'fCareer'],
+        ['consent_filter', 'fConsent'], ['english_gradation', 'fEnglish'],
+        ['assessment_status', 'fAssess'], ['offer_count_filter', 'fOffers'],
+        ['match_drive_id', 'fMatchDrive'], ['required_skills', 'fSkills'],
+        ['preferred_location', 'fLocation'], ['max_expected_package', 'fMaxPkg']
+    ];
+    map.forEach(([param, elId]) => {
+        const v = document.getElementById(elId)?.value?.trim();
+        if (v) params.append(param, v);
+    });
+    return params;
+}
+
+function resetStudentFilters() {
+    ['fSearch', 'fBranch', 'fStudyYear', 'fDse', 'fMin10', 'fMin12', 'fMinAgg', 'fMinCgpa',
+     'fAtkt', 'fVerif', 'fCareer', 'fConsent', 'fEnglish', 'fAssess', 'fOffers', 'fMatchDrive',
+     'fSkills', 'fLocation', 'fMaxPkg'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    runStudentFilter();
+}
+
+async function runStudentFilter() {
+    const tbody = document.getElementById('studentList');
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
+    selectedStudentIds.clear();
+    updateSelectedCount();
 
     try {
-        const res = await authenticatedFetch('/applications/admin-view');
-        if (!res.ok) throw new Error('Fetch failed');
-        const data = await safeJson(res, []);
-        allAppsCache = Array.isArray(data) ? data : (data.data || []);
+        const params = _buildStudentFilterParams();
+        const res = await authenticatedFetch(`/admin/students/filter?${params.toString()}`);
+        const json = await safeJson(res);
+        allStudentsCache = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('studentBadge').textContent = allStudentsCache.length;
+        document.getElementById('studentSubtitle').textContent = `${allStudentsCache.length} student(s) matched in selected Academic Year`;
 
-        document.getElementById('appSubtitle').textContent = `${allAppsCache.length} application${allAppsCache.length !== 1 ? 's' : ''} found`;
+        if (!allStudentsCache.length) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:3rem;color:#94a3b8;">No students match these criteria.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = allStudentsCache.map(s => {
+            const asum = s.assessment_summary || {};
+            const secMark = s.is_dse ? `${s.diploma_pct ?? '—'}% (D)` : `${s.twelfth_pct ?? '—'}%`;
+            const vBadge = s.verification_status === 'Verified' ? 'badge-shortlisted' : s.verification_status === 'Rejected' ? 'badge-rejected' : 'badge-offered';
+            return `
+            <tr>
+                <td><input type="checkbox" class="stu-check" value="${s.id}" onchange="toggleStudentCheck('${s.id}', this.checked)"></td>
+                <td>
+                    <strong>${escapeAdmin(s.full_name)}</strong>
+                    <div style="font-size:0.76rem;color:var(--text-muted);">${escapeAdmin(s.email)} ${s.roll_number ? '• ' + escapeAdmin(s.roll_number) : ''}</div>
+                </td>
+                <td>${escapeAdmin(s.branch_code || '—')} • Yr ${s.study_year || '—'} ${s.is_dse ? '<span class="tag">DSE</span>' : ''}</td>
+                <td style="font-size:0.8rem;">10th: ${s.tenth_pct ?? '—'} | 12/D: ${secMark}<br>Agg: <b>${s.aggregate_pct ?? '—'}%</b> | CGPA: <b>${s.cgpa ?? 0}</b></td>
+                <td>${s.active_atkt_count ?? '—'}</td>
+                <td><span class="offer-tag ${vBadge}">${escapeAdmin(s.verification_status)}</span></td>
+                <td style="font-size:0.8rem;">${escapeAdmin(s.career_preference)}<br>${s.consent_signed ? '<span style="color:#16a34a;">Consent ✓</span>' : '<span style="color:#dc2626;">No Consent</span>'}</td>
+                <td style="font-size:0.78rem;">Int: ${asum.best_interview_pct ?? 0}%<br>Lang: ${asum.language_pct ?? '—'}% | Apt: ${asum.aptitude_avg ?? 0}%</td>
+                <td><b>${s.offers_count || 0}</b></td>
+                <td style="white-space:nowrap;">
+                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.76rem;" onclick="viewStudentResume('${s.id}')" title="View Built Resume">
+                        <i class="fas fa-file-alt"></i> Resume
+                    </button>
+                </td>
+            </tr>`;
+        }).join('');
+    } catch (_) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#ef4444;">Failed to filter students.</td></tr>';
+    }
+}
+
+function toggleSelectAllStudents(checked) {
+    document.querySelectorAll('.stu-check').forEach(cb => {
+        cb.checked = checked;
+        if (checked) selectedStudentIds.add(cb.value);
+        else selectedStudentIds.delete(cb.value);
+    });
+    updateSelectedCount();
+}
+
+function toggleStudentCheck(id, checked) {
+    if (checked) selectedStudentIds.add(id);
+    else selectedStudentIds.delete(id);
+    updateSelectedCount();
+}
+
+function updateSelectedCount() {
+    const el = document.getElementById('selectedCountLabel');
+    if (el) el.textContent = `${selectedStudentIds.size} selected`;
+}
+
+async function exportFilteredStudentsCsv() {
+    try {
+        const params = _buildStudentFilterParams();
+        await downloadAuthenticatedFile(`/admin/students/export?${params.toString()}`, 'filtered_students.csv');
+        toast('CSV exported!', 'success');
+    } catch (e) { toast(e.message || 'CSV export failed.', 'error'); }
+}
+
+async function bulkAction(expectedKind) {
+    const ids = [...selectedStudentIds];
+    if (!ids.length) { toast('Select at least one student first.', 'warning'); return; }
+    const val = document.getElementById('bulkTargetSelect').value;
+    if (!val || !val.startsWith(expectedKind + ':')) {
+        toast(`Please select a ${expectedKind} in the bulk target dropdown.`, 'warning');
+        return;
+    }
+    const targetId = val.split(':')[1];
+
+    try {
+        let res;
+        if (expectedKind === 'drive') {
+            res = await authenticatedFetch('/admin/applications/bulk', {
+                method: 'POST',
+                body: JSON.stringify({ student_ids: ids, internship_id: targetId, override: false })
+            });
+            const json = await safeJson(res);
+            toast(`Nominated ${json.succeeded || 0} student(s); ${json.skipped_count || 0} skipped (eligibility/duplicate).`, 'info');
+        } else if (expectedKind === 'training') {
+            res = await authenticatedFetch(`/training/sessions/${targetId}/enroll`, {
+                method: 'POST',
+                body: JSON.stringify({ user_ids: ids, auto_from_needs: false })
+            });
+            const json = await safeJson(res);
+            toast(`Enrolled ${json.enrolled_count || 0} student(s).`, 'success');
+        } else if (expectedKind === 'visit') {
+            res = await authenticatedFetch(`/visits/${targetId}/assign-bulk`, {
+                method: 'POST',
+                body: JSON.stringify({ user_ids: ids })
+            });
+            const json = await safeJson(res);
+            toast(`Assigned ${json.assigned_count || 0} student(s) to visit.`, 'success');
+        }
+    } catch (_) {
+        toast('Bulk action failed.', 'error');
+    }
+}
+
+async function viewStudentResume(userId, applicationId = null) {
+    try {
+        const q = applicationId
+            ? `?application_id=${applicationId}`
+            : `?academic_year_id=${activeWorkspaceYearId}`;
+        const res = await authenticatedFetch(`/resume/student/${userId}${q}`);
+        const json = await safeJson(res);
+        if (!res.ok) { toast(getErrorMessage(json), 'error'); return; }
+        const d = json.data;
+        const r = d.resume || {};
+        const a = d.academics || {};
+
+        document.getElementById('genericModalTitle').textContent = `${d.full_name} – Built Resume ${d.from_snapshot ? '(Application Snapshot)' : ''}`;
+        document.getElementById('genericModalBody').innerHTML = `
+            <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span class="tag">${escapeAdmin(a.branch_code || '—')} • Yr ${a.study_year || '—'} • Agg ${a.aggregate_pct ?? '—'}% • CGPA ${a.cgpa ?? '—'}</span>
+                <button class="btn btn-primary" onclick="downloadStudentPdf('${userId}', '${applicationId || ''}')"><i class="fas fa-download"></i> Download Official PDF</button>
+            </div>
+            <p><b>Headline:</b> ${escapeAdmin(r.headline || '—')}</p>
+            <p style="margin:6px 0;"><b>Objective:</b> ${escapeAdmin(r.career_objective || '—')}</p>
+            <p style="margin:6px 0;"><b>Verified Skills:</b> ${escapeAdmin((d.verified_skills || []).join(', ') || 'None')}</p>
+            <p style="margin:6px 0;"><b>Self-Reported Skills:</b> ${escapeAdmin((d.self_reported_skills || []).join(', ') || 'None')}</p>
+            <p style="margin:6px 0;"><b>Projects:</b> ${(r.projects || []).map(p => escapeAdmin(p.title)).join(', ') || 'None'}</p>
+        `;
+        document.getElementById('genericAdminModal').classList.remove('hidden');
+    } catch (_) { toast('Could not load student resume.', 'error'); }
+}
+
+async function downloadStudentPdf(userId, applicationId = '') {
+    try {
+        const q = applicationId ? `?application_id=${applicationId}` : `?academic_year_id=${activeWorkspaceYearId}`;
+        await downloadAuthenticatedFile(`/resume/student/${userId}/pdf${q}`, 'Student_ATS_Resume.pdf');
+    } catch (e) { toast(e.message || 'PDF download failed.', 'error'); }
+}
+
+// =========================================================
+// APPLICANTS & STATUS TRANSITIONS
+// =========================================================
+async function loadAllApplications() {
+    const tbody = document.getElementById('adminAppList');
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
+    try {
+        const res = await authenticatedFetch(`/applications/admin-view?academic_year_id=${activeWorkspaceYearId}`);
+        const json = await safeJson(res, {});
+        allAppsCache = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('appSubtitle').textContent = `${allAppsCache.length} application(s) in selected Academic Year`;
         document.getElementById('totalBadge').textContent = allAppsCache.length;
-
         renderAppsTable(allAppsCache);
-    } catch (err) {
-        console.error(err);
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:3rem; color:#ef4444;">
-            <i class="fas fa-exclamation-circle fa-2x"></i><br><br>Failed to load applications.</td></tr>`;
+    } catch (_) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#ef4444;">Failed to load applications.</td></tr>';
     }
 }
 
 function filterAdminApps() {
-    const q = document.getElementById('adminSearch').value.toLowerCase();
-    const status = document.getElementById('adminStatusFilter').value;
-    const filtered = allAppsCache.filter(app => {
-        const matchQ = !q ||
-            (app.student_name || '').toLowerCase().includes(q) ||
-            (app.company_name || '').toLowerCase().includes(q) ||
-            (app.role_title || '').toLowerCase().includes(q);
-        const matchS = !status || app.status === status;
-        return matchQ && matchS;
-    });
-    renderAppsTable(filtered);
+    const q = (document.getElementById('adminSearch')?.value || '').toLowerCase();
+    const st = document.getElementById('adminStatusFilter')?.value || '';
+    renderAppsTable(allAppsCache.filter(a =>
+        (!q || (a.student_name || '').toLowerCase().includes(q) || (a.company_name || '').toLowerCase().includes(q) || (a.role_title || '').toLowerCase().includes(q)) &&
+        (!st || a.status === st)
+    ));
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-    const si = document.getElementById('adminSearch');
-    if (si) si.addEventListener('input', filterAdminApps);
-});
 
 function renderAppsTable(apps) {
     const tbody = document.getElementById('adminAppList');
     if (!apps.length) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:4rem; color:#94a3b8;">
-            <i class="fas fa-users-slash fa-2x" style="margin-bottom:10px; display:block;"></i>
-            No applications match your filter.</td></tr>`;
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:3rem;color:#94a3b8;">No applications match your filter.</td></tr>';
         return;
     }
-
     tbody.innerHTML = apps.map((app, i) => {
-        const { badge, icon } = getStatusStyle(app.status);
-        const date = app.applied_at ? new Date(app.applied_at).toLocaleDateString('en-IN') : '&mdash;';
+        const cls = app.status === 'Offered' ? 'badge-offered' : app.status === 'Shortlisted' ? 'badge-shortlisted' : (app.status.includes('Rejected') || app.status.includes('Revoked')) ? 'badge-rejected' : 'badge-applied';
+        let btns = '';
+        if (app.status === 'Applied') {
+            btns = `
+                <button class="action-btn" style="background:#22c55e;color:#fff;" title="Shortlist" onclick="openStatusModal('${app.id}', 'Shortlisted')"><i class="fas fa-check"></i></button>
+                <button class="action-btn" style="background:#f97316;color:#fff;" title="Offer" onclick="openStatusModal('${app.id}', 'Offered')"><i class="fas fa-trophy"></i></button>
+                <button class="action-btn" style="background:#ef4444;color:#fff;" title="Reject" onclick="openStatusModal('${app.id}', 'Rejected')"><i class="fas fa-times"></i></button>`;
+        } else if (app.status === 'Shortlisted') {
+            btns = `
+                <button class="action-btn" style="background:#f97316;color:#fff;" title="Offer" onclick="openStatusModal('${app.id}', 'Offered')"><i class="fas fa-trophy"></i></button>
+                <button class="action-btn" style="background:#ef4444;color:#fff;" title="Reject" onclick="openStatusModal('${app.id}', 'Rejected')"><i class="fas fa-times"></i></button>`;
+        } else if (app.status === 'Offered') {
+            btns = `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.74rem;color:#dc2626;" onclick="openStatusModal('${app.id}', 'Offer Declined / Revoked')">Decline / Revoke</button>`;
+        } else {
+            btns = '<span style="color:#94a3b8;font-size:0.78rem;">Final</span>';
+        }
         return `
-        <tr class="app-row">
-            <td style="color:#94a3b8; font-size:0.8rem;">${i + 1}</td>
-            <td><strong>${escapeAdmin(app.student_name || 'N/A')}</strong></td>
-            <td>${escapeAdmin(app.company_name || '—')}</td>
-            <td>${escapeAdmin(app.role_title || app.role || '—')}</td>
-            <td style="color:#64748b; font-size:0.85rem;">${date}</td>
+        <tr>
+            <td>${i + 1}</td>
+            <td><strong>${escapeAdmin(app.student_name)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(app.student_email)}</div></td>
+            <td style="font-size:0.8rem;">${escapeAdmin(app.branch_code || '—')} • Yr ${app.study_year || '—'}<br>Agg: ${app.aggregate_pct ?? '—'}%</td>
+            <td>${escapeAdmin(app.company_name)}</td>
+            <td>${escapeAdmin(app.role_title)}</td>
+            <td style="font-size:0.8rem;">${app.applied_at ? new Date(app.applied_at).toLocaleDateString('en-IN') : '—'}</td>
             <td>
-                <span class="offer-tag ${badge}">
-                    <i class="fas ${icon}" style="margin-right:4px;"></i>${app.status}
-                </span>
-                ${app.admin_reason ? `<div style="font-size:0.78rem;color:#64748b;margin-top:5px;font-style:italic;max-width:180px;white-space:normal;line-height:1.4;"><i class="fas fa-comment-alt" style="color:#94a3b8;margin-right:4px;"></i>${escapeAdmin(app.admin_reason)}</div>` : ''}
+                <span class="offer-tag ${cls}">${escapeAdmin(app.status)}</span>
+                ${app.is_admin_override ? `<div style="font-size:0.72rem;color:#d97706;">Override: ${escapeAdmin(app.override_reason)}</div>` : ''}
+                ${app.admin_reason ? `<div style="font-size:0.72rem;color:var(--text-muted);">${escapeAdmin(app.admin_reason)}</div>` : ''}
             </td>
             <td style="white-space:nowrap;">
-                ${app.resume_link
-                ? `<a href="${app.resume_link}" target="_blank" title="View Resume"
-                        style="color:var(--primary); margin-right:10px;">
-                        <i class="fas fa-file-pdf fa-lg"></i></a>`
-                : `<span style="color:#d1d5db; margin-right:10px;"><i class="fas fa-file-excel fa-lg"></i></span>`}
-                ${(app.status || '').toLowerCase() === 'applied' ? `
-                    <button class="action-btn" style="background:#22c55e; color:white;" title="Shortlist"
-                        onclick="openStatusModal('${app.id}', 'Shortlisted')">
-                        <i class="fas fa-check"></i>
-                    </button>
-                    <button class="action-btn" style="background:#f97316; color:white; margin-left:6px;" title="Offer"
-                        onclick="openStatusModal('${app.id}', 'Offered')">
-                        <i class="fas fa-trophy"></i>
-                    </button>
-                    <button class="action-btn" style="background:#ef4444; color:white; margin-left:6px;" title="Reject"
-                        onclick="openStatusModal('${app.id}', 'Rejected')">
-                        <i class="fas fa-times"></i>
-                    </button>
-                ` : (app.status || '').toLowerCase() === 'shortlisted' ? `
-                    <button class="action-btn" style="background:#f97316; color:white;" title="Offer"
-                        onclick="openStatusModal('${app.id}', 'Offered')">
-                        <i class="fas fa-trophy"></i>
-                    </button>
-                    <button class="action-btn" style="background:#ef4444; color:white; margin-left:6px;" title="Reject"
-                        onclick="openStatusModal('${app.id}', 'Rejected')">
-                        <i class="fas fa-times"></i>
-                    </button>
-                ` : `<span style="color:#cbd5e1; font-size:0.8rem;">—</span>`}
+                <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;margin-right:4px;" onclick="viewStudentResume('${app.user_id}', '${app.id}')">Resume</button>
+                ${btns}
             </td>
         </tr>`;
     }).join('');
 }
 
-function getStatusStyle(status) {
-    const map = {
-        'applied': { badge: 'badge-applied', icon: 'fa-paper-plane' },
-        'shortlisted': { badge: 'badge-shortlisted', icon: 'fa-check-circle' },
-        'offered': { badge: 'badge-offered', icon: 'fa-trophy' },
-        'rejected': { badge: 'badge-rejected', icon: 'fa-times-circle' }
-    };
-    return map[(status || '').toLowerCase()] || { badge: 'badge-applied', icon: 'fa-question-circle' };
-}
-
-// ---------- 3. UPDATE STATUS ----------
 let _pendingStatusId = null;
 let _pendingStatusValue = null;
 
 function openStatusModal(appId, newStatus) {
     _pendingStatusId = appId;
     _pendingStatusValue = newStatus;
-
-    const modal = document.getElementById('statusReasonModal');
-    const title = document.getElementById('statusModalTitle');
-    const badge = document.getElementById('statusModalBadge');
-    const textarea = document.getElementById('statusReasonText');
-
-    const styles = {
-        Shortlisted: { bg: '#f0fdf4', color: '#166534', border: '#86efac', icon: 'fa-check-circle' },
-        Offered: { bg: '#fefce8', color: '#92400e', border: '#fde68a', icon: 'fa-trophy' },
-        Rejected: { bg: '#fef2f2', color: '#991b1b', border: '#fca5a5', icon: 'fa-times-circle' }
-    };
-    const c = styles[newStatus] || { bg: '#eff6ff', color: '#1e40af', border: '#bfdbfe', icon: 'fa-info-circle' };
-
-    title.textContent = `Change Status to "${newStatus}"`;
-    badge.innerHTML = `<i class="fas ${c.icon}"></i> ${newStatus}`;
-    badge.style.cssText = `display:inline-flex;align-items:center;gap:6px;background:${c.bg};color:${c.color};border:1px solid ${c.border};padding:5px 16px;border-radius:20px;font-size:0.82rem;font-weight:600;`;
-    textarea.value = '';
-    modal.classList.remove('hidden');
-    textarea.focus();
+    document.getElementById('statusModalTitle').textContent = `Change Status to "${newStatus}"`;
+    document.getElementById('statusModalBadge').innerHTML = `<span class="tag">${escapeAdmin(newStatus)}</span>`;
+    document.getElementById('statusReasonText').value = '';
+    document.getElementById('statusReasonModal').classList.remove('hidden');
 }
 
 function closeStatusModal() {
@@ -262,387 +558,710 @@ function closeStatusModal() {
 async function confirmStatusUpdate() {
     if (!_pendingStatusId || !_pendingStatusValue) return;
     const reason = document.getElementById('statusReasonText').value.trim();
-    await updateStatus(_pendingStatusId, _pendingStatusValue, reason);
-    closeStatusModal();
-}
-
-async function updateStatus(appId, newStatus, reason) {
     try {
-        const res = await authenticatedFetch(`/applications/${appId}/status`, {
+        const res = await authenticatedFetch(`/applications/${_pendingStatusId}/status`, {
             method: 'PUT',
-            body: JSON.stringify({ status: newStatus, reason: reason || '' })
+            body: JSON.stringify({ status: _pendingStatusValue, reason })
         });
+        const json = await safeJson(res);
         if (res.ok) {
-            toast(`Status updated to "${newStatus}"${reason ? ' — Reason noted.' : ''}`, 'success');
+            toast(`Status updated to "${_pendingStatusValue}"`, 'success');
+            closeStatusModal();
             loadAllApplications();
         } else {
-            const d = await safeJson(res);
-            toast('Failed: ' + getErrorMessage(d, 'Status update failed'), 'error');
+            toast(getErrorMessage(json, 'Status update failed.'), 'error');
         }
-    } catch (err) {
-        console.error(err);
-        toast('Server error while updating status.', 'error');
-    }
+    } catch (_) { toast('Server error.', 'error'); }
 }
 
-// ---------- 4. ANALYTICS TAB ----------
-async function loadAdminStats() {
-    try {
-        const res = await authenticatedFetch('/applications/admin-view');
-        if (!res.ok) throw new Error();
-        const data = await safeJson(res, []);
-        const apps = Array.isArray(data) ? data : (data.data || []);
-
-        const total = apps.length;
-        const shortlisted = apps.filter(a => a.status === 'Shortlisted').length;
-        const offered = apps.filter(a => a.status === 'Offered').length;
-        const rejected = apps.filter(a => a.status === 'Rejected').length;
-
-        animateNum(document.getElementById('sTotal'), total);
-        animateNum(document.getElementById('sShortlisted'), shortlisted);
-        animateNum(document.getElementById('sOffered'), offered);
-        animateNum(document.getElementById('sRejected'), rejected);
-
-        // Status breakdown pills
-        const breakdown = document.getElementById('statusBreakdown');
-        const statuses = ['Applied', 'Shortlisted', 'Offered', 'Rejected'];
-        breakdown.innerHTML = statuses.map(s => {
-            const count = apps.filter(a => a.status === s).length;
-            const pct = total ? Math.round((count / total) * 100) : 0;
-            const { badge } = getStatusStyle(s);
-            return `<div style="flex:1; min-width:140px;">
-                <div class="offer-tag ${badge}"
-                    style="display:block; text-align:center; padding:12px; border-radius:12px; margin-bottom:6px;">
-                    <div style="font-size:1.6rem; font-weight:700;">${count}</div>
-                    <div style="font-size:0.78rem; margin-top:2px;">${s}</div>
-                </div>
-                <div class="progress-bar-track"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
-                <div style="text-align:center; font-size:0.75rem; color:#94a3b8; margin-top:4px;">${pct}%</div>
-            </div>`;
-        }).join('');
-    } catch (err) {
-        toast('Could not load analytics.', 'error');
-    }
-}
-
-function animateNum(el, target) {
-    if (!el) return;
-    let start = 0;
-    const step = Math.ceil(target / 30);
-    const t = setInterval(() => {
-        start = Math.min(start + step, target);
-        el.textContent = start;
-        if (start >= target) clearInterval(t);
-    }, 30);
-}
-
-// ---------- Utility ----------
-function escapeAdmin(str) {
-    const d = document.createElement('div');
-    d.appendChild(document.createTextNode(String(str)));
-    return d.innerHTML;
-}
-
-// ==========================================
-// STUDENTS TAB — College Verified Badge
-// ==========================================
-let allStudentsCache = [];
-
-async function loadStudents() {
-    const tbody = document.getElementById('studentList');
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:3rem;color:#94a3b8;">
-        <i class="fas fa-spinner fa-spin fa-2x"></i><br><br>Loading students...</td></tr>`;
-
-    try {
-        const res = await authenticatedFetch('/admin/students');
-        if (!res.ok) throw new Error('Fetch failed');
-        const data = await safeJson(res);
-        allStudentsCache = Array.isArray(data.data) ? data.data : [];
-        document.getElementById('studentSubtitle').textContent =
-            `${allStudentsCache.length} student${allStudentsCache.length !== 1 ? 's' : ''} registered`;
-        document.getElementById('studentBadge').textContent = allStudentsCache.length;
-        renderStudentsTable(allStudentsCache);
-    } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:3rem;color:#ef4444;">
-            <i class="fas fa-exclamation-circle fa-2x"></i><br><br>Failed to load students.</td></tr>`;
-    }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    const si = document.getElementById('adminSearch');
-    if (si) si.addEventListener('input', filterAdminApps);
-    const ss = document.getElementById('studentSearch');
-    if (ss) ss.addEventListener('input', () => {
-        const q = ss.value.toLowerCase();
-        const filtered = allStudentsCache.filter(s =>
-            (s.full_name || '').toLowerCase().includes(q) ||
-            (s.email || '').toLowerCase().includes(q)
-        );
-        renderStudentsTable(filtered);
-    });
-});
-
-function renderStudentsTable(students) {
-    const tbody = document.getElementById('studentList');
-    if (!students.length) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:3rem;color:#94a3b8;">
-            No students found.</td></tr>`;
-        return;
-    }
-    tbody.innerHTML = students.map((s, i) => {
-        const isVerified = !!s.college_verified;
-        const verifiedSkillsCount = Array.isArray(s.verified_skills) ? s.verified_skills.length : 0;
-        return `
-        <tr class="app-row">
-            <td style="color:#94a3b8;font-size:0.8rem;">${i + 1}</td>
-            <td><strong>${escapeAdmin(s.full_name || 'N/A')}</strong></td>
-            <td style="color:#64748b;font-size:0.85rem;">${escapeAdmin(s.email || '—')}</td>
-            <td style="color:#64748b;font-size:0.85rem;">${escapeAdmin(s.batch_year || '—')}</td>
-            <td style="text-align:center;">
-                <span style="background:#ecfdf3;color:#166534;padding:3px 10px;border-radius:20px;font-size:0.8rem;font-weight:600;">
-                    ${verifiedSkillsCount} skill${verifiedSkillsCount !== 1 ? 's' : ''}
-                </span>
-            </td>
-            <td style="text-align:center;">
-                ${isVerified
-                ? `<span class="offer-tag badge-shortlisted"><i class="fas fa-check-circle"></i> Verified</span>`
-                : `<span class="offer-tag badge-rejected"><i class="fas fa-times-circle"></i> Not Verified</span>`
-            }
-            </td>
-            <td style="white-space:nowrap;">
-                ${isVerified
-                ? `<button class="action-btn" style="background:#ef4444;color:white;" title="Revoke Verification"
-                        onclick="toggleCollegeVerify('${s.id}', false)">
-                        <i class="fas fa-times"></i>
-                       </button>`
-                : `<button class="action-btn" style="background:#22c55e;color:white;" title="Grant College Verified Badge"
-                        onclick="toggleCollegeVerify('${s.id}', true)">
-                        <i class="fas fa-check"></i>
-                       </button>`
-            }
-            </td>
-        </tr>`;
-    }).join('');
-}
-
-async function toggleCollegeVerify(studentId, verified) {
-    try {
-        const res = await authenticatedFetch(`/admin/students/${studentId}/verify`, {
-            method: 'PUT',
-            body: JSON.stringify({ college_verified: verified })
-        });
-        if (res.ok) {
-            toast(`College Verified badge ${verified ? 'granted' : 'revoked'} successfully.`, 'success');
-            loadStudents();
-        } else {
-            const d = await safeJson(res);
-            toast('Failed: ' + getErrorMessage(d, 'Verification update failed'), 'error');
-        }
-    } catch (err) {
-        toast('Server error.', 'error');
-    }
-}
-
-// ==========================================
-// APPLY FOR STUDENT TAB
-// ==========================================
+// =========================================================
+// APPLY DROPDOWNS & RANKINGS
+// =========================================================
 async function loadApplyDropdowns() {
     try {
         const [studRes, intRes] = await Promise.all([
-            authenticatedFetch('/admin/students'),
-            authenticatedFetch('/internships')
+            authenticatedFetch(`/admin/students?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/internships?academic_year_id=${activeWorkspaceYearId}`)
         ]);
         const studData = await safeJson(studRes);
         const intData = await safeJson(intRes, []);
-
         const students = Array.isArray(studData.data) ? studData.data : [];
         const internships = Array.isArray(intData) ? intData : (intData.data || []);
 
-        const studSelect = document.getElementById('applyStudentSelect');
-        studSelect.innerHTML = '<option value="">-- Select Student --</option>' +
-            students.map(s => `<option value="${s.id}">${escapeAdmin(s.full_name)} (${escapeAdmin(s.email)})</option>`).join('');
-
-        const intSelect = document.getElementById('applyInternshipSelect');
-        intSelect.innerHTML = '<option value="">-- Select Opportunity --</option>' +
+        document.getElementById('applyStudentSelect').innerHTML = '<option value="">-- Select Student --</option>' +
+            students.map(s => `<option value="${s.id}">${escapeAdmin(s.full_name)} (${escapeAdmin(s.branch_code)} • ${s.aggregate_pct ?? '—'}%)</option>`).join('');
+        document.getElementById('applyInternshipSelect').innerHTML = '<option value="">-- Select Opportunity --</option>' +
             internships.map(i => `<option value="${i.id}">${escapeAdmin(i.company_name)} – ${escapeAdmin(i.role_title)}</option>`).join('');
-    } catch (err) {
-        toast('Failed to load dropdowns.', 'error');
-    }
+    } catch (_) {}
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-    const applyForm = document.getElementById('adminApplyForm');
-    if (applyForm) {
-        applyForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const student_id = document.getElementById('applyStudentSelect').value;
-            const internship_id = document.getElementById('applyInternshipSelect').value;
-            if (!student_id || !internship_id) { toast('Please select a student and an opportunity.', 'warning'); return; }
-
-            const btn = e.submitter;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
-
-            try {
-                const res = await authenticatedFetch('/admin/applications', {
-                    method: 'POST',
-                    body: JSON.stringify({ student_id, internship_id })
-                });
-                const data = await safeJson(res);
-                if (res.ok) {
-                    toast('Application created successfully!', 'success');
-                    applyForm.reset();
-                } else {
-                    toast('Error: ' + getErrorMessage(data, 'Failed to submit application'), 'error');
-                }
-            } catch (err) {
-                toast('Network error. Please try again.', 'error');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = '<i class="fas fa-file-signature"></i> Submit Application';
-            }
-        });
-    }
-});
-
-// ==========================================
-// STUDENT RANKINGS TAB
-// ==========================================
-let allRankingsCache = [];
 
 async function loadRankings() {
     const tbody = document.getElementById('rankingList');
-    const podium = document.getElementById('rankingPodium');
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:3rem;color:#94a3b8;">
-        <i class="fas fa-spinner fa-spin fa-2x"></i><br><br>Loading rankings...</td></tr>`;
-    if (podium) podium.innerHTML = '';
-
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
     try {
-        const res = await authenticatedFetch('/admin/rankings');
-        if (!res.ok) throw new Error('Fetch failed');
-        const data = await safeJson(res);
-        allRankingsCache = Array.isArray(data.data) ? data.data : [];
+        const res = await authenticatedFetch(`/admin/rankings?academic_year_id=${activeWorkspaceYearId}`);
+        const json = await safeJson(res);
+        allRankingsCache = Array.isArray(json.data) ? json.data : [];
 
-        document.getElementById('rankingBadge').textContent = allRankingsCache.length;
-
-        // Populate department and batch filters
         const depts = [...new Set(allRankingsCache.map(s => s.department).filter(Boolean))].sort();
         const batches = [...new Set(allRankingsCache.map(s => s.batch_year).filter(Boolean))].sort();
-        const deptSelect = document.getElementById('rankDeptFilter');
-        const batchSelect = document.getElementById('rankBatchFilter');
-        deptSelect.innerHTML = '<option value="">All Departments</option>' + depts.map(d => `<option value="${d}">${escapeAdmin(d)}</option>`).join('');
-        batchSelect.innerHTML = '<option value="">All Batches</option>' + batches.map(b => `<option value="${b}">${escapeAdmin(b)}</option>`).join('');
-
+        document.getElementById('rankDeptFilter').innerHTML = '<option value="">All Branches</option>' + depts.map(d => `<option value="${d}">${escapeAdmin(d)}</option>`).join('');
+        document.getElementById('rankBatchFilter').innerHTML = '<option value="">All Batches</option>' + batches.map(b => `<option value="${b}">${escapeAdmin(b)}</option>`).join('');
         renderRankings(allRankingsCache);
-    } catch (err) {
-        console.error(err);
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:3rem;color:#ef4444;">
-            <i class="fas fa-exclamation-circle fa-2x"></i><br><br>Failed to load rankings.</td></tr>`;
+    } catch (_) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#ef4444;">Failed to load rankings.</td></tr>';
     }
 }
 
 function filterRankings() {
     const q = (document.getElementById('rankSearch')?.value || '').toLowerCase();
-    const dept = document.getElementById('rankDeptFilter')?.value || '';
-    const batch = document.getElementById('rankBatchFilter')?.value || '';
-    const filtered = allRankingsCache.filter(s => {
-        const matchQ = !q || (s.full_name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q);
-        const matchD = !dept || s.department === dept;
-        const matchB = !batch || String(s.batch_year) === batch;
-        return matchQ && matchD && matchB;
-    });
-    renderRankings(filtered);
+    const d = document.getElementById('rankDeptFilter')?.value || '';
+    const b = document.getElementById('rankBatchFilter')?.value || '';
+    renderRankings(allRankingsCache.filter(s =>
+        (!q || s.full_name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q)) &&
+        (!d || s.department === d) &&
+        (!b || String(s.batch_year) === b)
+    ));
 }
 
 function renderRankings(students) {
-    const tbody = document.getElementById('rankingList');
     const podium = document.getElementById('rankingPodium');
-
+    const tbody = document.getElementById('rankingList');
     if (!students.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:3rem;color:#94a3b8;">No students match your filter.</td></tr>`;
-        if (podium) podium.innerHTML = '';
+        podium.innerHTML = '';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;">No students ranked yet.</td></tr>';
         return;
     }
+    const medals = ['🥇', '🥈', '🥉'];
+    podium.innerHTML = `<div class="podium-grid">${students.slice(0, 3).map((s, i) => `
+        <div class="podium-card" style="background:var(--white);">
+            <div style="font-size:2rem;">${medals[i]}</div>
+            <h4>${escapeAdmin(s.full_name)}</h4>
+            <p style="font-size:0.8rem;color:var(--text-muted);">${escapeAdmin(s.department || '—')} ${s.batch_year ? '• ' + s.batch_year : ''}</p>
+            <div style="font-size:1.7rem;font-weight:800;color:var(--primary);margin:6px 0;">${Number(s.ranking_score).toFixed(1)} pts</div>
+            <div style="font-size:0.78rem;color:var(--text-muted);">CGPA ${s.cgpa} • Mock ${s.best_interview_pct}% • Apt ${s.aptitude_avg_pct}% • Offers ${s.offers_count}</div>
+        </div>`).join('')}</div>`;
 
-    // Top 3 Podium
-    if (podium) {
-        const top3 = students.slice(0, 3);
-        const medals = ['🥇', '🥈', '🥉'];
-        const medalColors = [
-            { bg: 'linear-gradient(135deg, #fef3c7, #fde68a)', border: '#f59e0b', glow: 'rgba(245,158,11,0.3)' },
-            { bg: 'linear-gradient(135deg, #f1f5f9, #e2e8f0)', border: '#94a3b8', glow: 'rgba(148,163,184,0.3)' },
-            { bg: 'linear-gradient(135deg, #fef3c7, #fed7aa)', border: '#f97316', glow: 'rgba(249,115,22,0.25)' }
-        ];
-        const avatarGradients = [
-            'linear-gradient(135deg, #f59e0b, #d97706)',
-            'linear-gradient(135deg, #64748b, #475569)',
-            'linear-gradient(135deg, #f97316, #ea580c)'
-        ];
+    tbody.innerHTML = students.map((s, i) => `
+        <tr>
+            <td><b>#${i + 1}</b></td>
+            <td><strong>${escapeAdmin(s.full_name)}</strong> ${s.college_verified ? '<i class="fas fa-check-circle" style="color:#2563eb;" title="Exam Verified"></i>' : ''}<div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(s.email)}</div></td>
+            <td>${escapeAdmin(s.department || '—')}</td>
+            <td>${s.cgpa}</td>
+            <td>${s.verified_skills_count}</td>
+            <td>${s.best_interview_pct}%</td>
+            <td>${s.latest_lang_pct}%</td>
+            <td>${s.aptitude_avg_pct}%</td>
+            <td>${s.offers_count}</td>
+            <td><span class="tag">${Number(s.ranking_score).toFixed(1)}</span></td>
+        </tr>`).join('');
+}
 
-        podium.innerHTML = `<div class="podium-grid">${top3.map((s, i) => {
-            const initials = (s.full_name || 'NA').split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase();
-            const score = Number(s.ranking_score || 0).toFixed(1);
-            const skillCount = s.verified_skills_count || 0;
-            return `
-            <div class="podium-card ${i === 0 ? 'podium-gold' : ''}" style="background:${medalColors[i].bg}; border:2px solid ${medalColors[i].border}; box-shadow:0 8px 32px ${medalColors[i].glow};">
-                <div class="podium-medal">${medals[i]}</div>
-                <div class="podium-avatar" style="background:${avatarGradients[i]};">${initials}</div>
-                <h4 class="podium-name">${escapeAdmin(s.full_name || 'N/A')}</h4>
-                <p class="podium-dept">${escapeAdmin(s.department || 'N/A')} ${s.batch_year ? '• ' + s.batch_year : ''}</p>
-                <div class="podium-score">${score}</div>
-                <div class="podium-stats-row">
-                    <span title="CGPA"><i class="fas fa-graduation-cap"></i> ${Number(s.cgpa || 0).toFixed(1)}</span>
-                    <span title="Verified Skills"><i class="fas fa-check-double"></i> ${skillCount}</span>
-                    <span title="Offers"><i class="fas fa-trophy"></i> ${s.offers_count || 0}</span>
-                </div>
-                ${s.college_verified ? '<div class="podium-verified"><i class="fas fa-shield-check"></i> College Verified</div>' : ''}
-            </div>`;
-        }).join('')}</div>`;
+// =========================================================
+// POLICIES, RUBRICS, ASSESSMENTS, TRAINING, VISITS
+// =========================================================
+async function loadPoliciesAndBranches() {
+    await loadBranches();
+    try {
+        const res = await authenticatedFetch(`/admin/policies?academic_year_id=${activeWorkspaceYearId}`);
+        const json = await safeJson(res);
+        const p = json.data || {};
+        document.getElementById('polMinAgg').value = p.min_aggregate_pct ?? 60;
+        document.getElementById('polMaxAtkt').value = p.max_active_atkt ?? 0;
+        document.getElementById('polMaxOffers').value = p.max_offers_per_student ?? 2;
+        document.getElementById('polAptFreq').value = p.aptitude_frequency || 'Bi-weekly';
+        document.getElementById('polMinMock').value = p.min_mock_interview_pct ?? 60;
+        document.getElementById('polMinLang').value = p.min_language_test_pct ?? 60;
+        document.getElementById('polMinApt').value = p.min_aptitude_avg_pct ?? 60;
+        document.getElementById('polAllowHs').checked = !!p.allow_higher_studies;
+        document.getElementById('polAllowStartup').checked = !!p.allow_startup;
+        document.getElementById('polReqMock').checked = !!p.require_mock_interview_pass;
+        document.getElementById('polReqLang').checked = !!p.require_language_test_pass;
+        document.getElementById('polReqApt').checked = !!p.require_aptitude_pass;
+        document.getElementById('polWaiveUnsched').checked = !!p.waive_unscheduled_training_gate;
+
+        const w = p.ranking_weights || {};
+        document.getElementById('rwCgpa').value = w.cgpa ?? 10;
+        document.getElementById('rwSkills').value = w.verified_skills ?? 8;
+        document.getElementById('rwMock').value = w.mock_interview ?? 0.4;
+        document.getElementById('rwLang').value = w.language_test ?? 0.2;
+        document.getElementById('rwApt').value = w.aptitude_avg ?? 0.4;
+        document.getElementById('rwOffers').value = w.offers ?? 25;
+        document.getElementById('rwShort').value = w.shortlisted ?? 10;
+        document.getElementById('rwApps').value = w.applications ?? 2;
+    } catch (_) {}
+}
+
+async function loadAssessmentsTab() {
+    try {
+        const [stuRes, rubRes, listRes] = await Promise.all([
+            authenticatedFetch(`/admin/students?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/assessments/rubrics?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/assessments?academic_year_id=${activeWorkspaceYearId}`)
+        ]);
+        const stuJ = await safeJson(stuRes);
+        const rubJ = await safeJson(rubRes);
+        const listJ = await safeJson(listRes);
+
+        const students = Array.isArray(stuJ.data) ? stuJ.data : [];
+        document.getElementById('assStudentSelect').innerHTML = '<option value="">-- Select Student --</option>' +
+            students.map(s => `<option value="${s.id}">${escapeAdmin(s.full_name)} (${escapeAdmin(s.branch_code)})</option>`).join('');
+
+        rubricsCache = {};
+        (rubJ.data || []).forEach(r => { rubricsCache[r.assessment_type] = r; });
+        renderAssessmentFormInputs();
+        renderRubricEditor();
+
+        const rows = Array.isArray(listJ.data) ? listJ.data : [];
+        document.getElementById('adminAssessList').innerHTML = rows.length ? rows.map(r => `
+            <tr>
+                <td><strong>${escapeAdmin(r.full_name)}</strong></td>
+                <td>${escapeAdmin(r.assessment_type)}</td>
+                <td>${escapeAdmin(r.round_label || '—')}</td>
+                <td>${r.score_obtained} / ${r.max_score}</td>
+                <td><b>${r.percentage}%</b></td>
+                <td><span class="offer-tag ${r.passed ? 'badge-shortlisted' : 'badge-rejected'}">${r.passed ? 'Pass' : 'Fail'}</span></td>
+                <td>${r.conducted_on || '—'}</td>
+            </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;padding:2rem;">No assessments recorded yet.</td></tr>';
+    } catch (_) {}
+}
+
+function renderAssessmentFormInputs() {
+    const type = document.getElementById('assTypeSelect').value;
+    const container = document.getElementById('assDynamicFields');
+    if (type === 'Mock Interview' || type === 'Post-Training Interview Test') {
+        const rub = rubricsCache[type];
+        const params = rub?.parameters || [];
+        container.innerHTML = `<div class="form-grid">` + params.map(p => `
+            <div class="form-group">
+                <label class="form-label">${escapeAdmin(p.label)} (Max ${p.max_marks})</label>
+                <input type="number" step="0.5" min="0" max="${p.max_marks}" class="form-input ass-param-input" data-key="${escapeAdmin(p.key)}" required>
+            </div>`).join('') + `</div>`;
+    } else {
+        container.innerHTML = `<div class="form-grid">
+            <div class="form-group"><label class="form-label">Score Obtained *</label><input type="number" step="0.5" min="0" id="assScoreObt" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">Max Score *</label><input type="number" step="0.5" min="1" id="assMaxScore" class="form-input" value="100" required></div>
+        </div>`;
     }
+}
 
-    // Full table
-    tbody.innerHTML = students.map((s, i) => {
-        const rank = i + 1;
-        const score = Number(s.ranking_score || 0).toFixed(1);
-        const skillCount = s.verified_skills_count || 0;
-        const skills = Array.isArray(s.verified_skills) ? s.verified_skills : [];
-        const skillPills = skills.slice(0, 3).map(sk => `<span class="ranking-skill-pill">${escapeAdmin(sk)}</span>`).join('') + (skills.length > 3 ? `<span class="ranking-skill-pill more">+${skills.length - 3}</span>` : '');
-        const rankBadge = rank === 1 ? '<span class="rank-medal gold">🥇</span>'
-            : rank === 2 ? '<span class="rank-medal silver">🥈</span>'
-                : rank === 3 ? '<span class="rank-medal bronze">🥉</span>'
-                    : `<span class="rank-number">${rank}</span>`;
+let editingRubricParams = [];
+function renderRubricEditor() {
+    const type = document.getElementById('rubricTypeSelect').value;
+    const rub = rubricsCache[type] || { qualifying_pct: 60, parameters: [] };
+    document.getElementById('rubricQualPct').value = rub.qualifying_pct ?? 60;
+    editingRubricParams = JSON.parse(JSON.stringify(rub.parameters || []));
+    _drawRubricRows();
+}
 
-        return `
-        <tr class="app-row ranking-row ${rank <= 3 ? 'top-rank' : ''}">
-            <td style="text-align:center;">${rankBadge}</td>
-            <td>
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <div class="ranking-avatar" style="background:${rank <= 3 ? 'linear-gradient(135deg,#f59e0b,#d97706)' : 'linear-gradient(135deg,#25a244,#1a7a32)'};">
-                        ${(s.full_name || 'NA').split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase()}
+function _drawRubricRows() {
+    document.getElementById('rubricParamsEditor').innerHTML = editingRubricParams.map((p, i) => `
+        <div style="display:grid;grid-template-columns:1fr 1.5fr 90px auto;gap:6px;margin-bottom:6px;align-items:center;">
+            <input class="form-input" placeholder="key" value="${escapeAdmin(p.key)}" oninput="editingRubricParams[${i}].key=this.value">
+            <input class="form-input" placeholder="Label" value="${escapeAdmin(p.label)}" oninput="editingRubricParams[${i}].label=this.value">
+            <input type="number" class="form-input" placeholder="Max" value="${p.max_marks}" oninput="editingRubricParams[${i}].max_marks=parseFloat(this.value)||0">
+            <button type="button" class="btn-icon-danger" onclick="editingRubricParams.splice(${i},1);_drawRubricRows()"><i class="fas fa-trash"></i></button>
+        </div>`).join('');
+}
+
+function addRubricParam() {
+    editingRubricParams.push({ key: 'param_' + (editingRubricParams.length + 1), label: 'New Criteria', max_marks: 25 });
+    _drawRubricRows();
+}
+
+async function saveRubric() {
+    const type = document.getElementById('rubricTypeSelect').value;
+    const qPct = parseFloat(document.getElementById('rubricQualPct').value || '60');
+    try {
+        const res = await authenticatedFetch('/assessments/rubrics', {
+            method: 'PUT',
+            body: JSON.stringify({ academic_year_id: activeWorkspaceYearId, assessment_type: type, parameters: editingRubricParams, qualifying_pct: qPct })
+        });
+        const json = await safeJson(res);
+        if (res.ok) { toast('Rubric saved!', 'success'); loadAssessmentsTab(); }
+        else toast(getErrorMessage(json), 'error');
+    } catch (_) { toast('Failed to save rubric.', 'error'); }
+}
+
+function openAssessCsvModal() {
+    document.getElementById('assessCsvErrors').classList.add('hidden');
+    document.getElementById('assessCsvModal').classList.remove('hidden');
+}
+
+async function uploadAssessCsv() {
+    const file = document.getElementById('assessCsvFile').files[0];
+    if (!file) { toast('Select a CSV file.', 'warning'); return; }
+    const fd = new FormData();
+    fd.append('file', file);
+    const errBox = document.getElementById('assessCsvErrors');
+    errBox.classList.add('hidden');
+    try {
+        const res = await authenticatedFetch(`/assessments/import-csv?academic_year_id=${activeWorkspaceYearId}`, { method: 'POST', body: fd });
+        const json = await safeJson(res);
+        if (res.ok) {
+            toast(json.message || 'Imported!', 'success');
+            document.getElementById('assessCsvModal').classList.add('hidden');
+            loadAssessmentsTab();
+        } else if (json.detail?.errors) {
+            errBox.innerHTML = `<strong>${escapeAdmin(json.detail.message)}</strong>` + json.detail.errors.map(e => `<div>Row ${e.row_number} (${escapeAdmin(e.email)}): ${escapeAdmin(e.error_message)}</div>`).join('');
+            errBox.classList.remove('hidden');
+        } else {
+            toast(getErrorMessage(json), 'error');
+        }
+    } catch (_) { toast('CSV upload error.', 'error'); }
+}
+
+async function loadTrainingTab() {
+    try {
+        const [nRes, sRes] = await Promise.all([
+            authenticatedFetch(`/training/needs?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/training/sessions?academic_year_id=${activeWorkspaceYearId}`)
+        ]);
+        const nJ = await safeJson(nRes);
+        const sJ = await safeJson(sRes);
+        const needs = Array.isArray(nJ.data) ? nJ.data : [];
+        document.getElementById('needsCount').textContent = needs.length;
+        document.getElementById('cohortNeedsList').innerHTML = needs.length ? needs.map(st => `
+            <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:0.82rem;">
+                <strong>${escapeAdmin(st.full_name)}</strong> (${escapeAdmin(st.branch_code)})<br>
+                ${st.needs.map(n => `<span class="offer-tag badge-rejected" style="margin:2px 4px 0 0;">${escapeAdmin(n.category)}: ${escapeAdmin(n.reason)}</span>`).join('')}
+            </div>`).join('') : '<p style="color:var(--text-muted);font-size:0.86rem;">No students currently flagged for remediation.</p>';
+
+        sessionsCache = Array.isArray(sJ.data) ? sJ.data : [];
+        document.getElementById('adminSessionsList').innerHTML = sessionsCache.length ? sessionsCache.map(s => `
+            <tr>
+                <td><strong>${escapeAdmin(s.title)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(s.trainer_name || '')}</div></td>
+                <td><span class="tag">${escapeAdmin(s.category)}</span></td>
+                <td style="font-size:0.8rem;">${s.schedule_datetime ? new Date(s.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br>${escapeAdmin(s.venue || '')}</td>
+                <td>${s.enrolled_count} enrolled • ${s.completed_count} completed</td>
+                <td>${escapeAdmin(s.status)}</td>
+                <td style="white-space:nowrap;">
+                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="autoEnrollSession('${s.id}')">Auto-Enroll Needs</button>
+                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="manageSessionEnrollments('${s.id}', '${escapeAdmin(s.title)}')">Attendance</button>
+                </td>
+            </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No training sessions yet.</td></tr>';
+    } catch (_) {}
+}
+
+async function autoEnrollSession(sessionId) {
+    try {
+        const res = await authenticatedFetch(`/training/sessions/${sessionId}/enroll`, {
+            method: 'POST',
+            body: JSON.stringify({ user_ids: [], auto_from_needs: true })
+        });
+        const json = await safeJson(res);
+        toast(`Auto-enrolled ${json.enrolled_count || 0} student(s) matching training needs.`, 'success');
+        loadTrainingTab();
+    } catch (_) { toast('Auto-enroll failed.', 'error'); }
+}
+
+async function manageSessionEnrollments(sessionId, title) {
+    try {
+        const res = await authenticatedFetch(`/training/sessions/${sessionId}/enrollments`);
+        const json = await safeJson(res);
+        const rows = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('genericModalTitle').textContent = `Attendance – ${title}`;
+        document.getElementById('genericModalBody').innerHTML = rows.length ? `<table>
+            <thead><tr><th>Student</th><th>Source</th><th>Status</th><th>Mark</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+                <td><b>${escapeAdmin(r.full_name)}</b><div style="font-size:0.75rem;">${escapeAdmin(r.trigger_reason)}</div></td>
+                <td>${escapeAdmin(r.assignment_source)}</td>
+                <td>${escapeAdmin(r.attendance_status)}</td>
+                <td>
+                    <select class="filter-select" onchange="updateEnrollmentStatus('${r.id}', this.value)">
+                        ${['Enrolled', 'Attended', 'Absent', 'Completed'].map(st => `<option value="${st}" ${r.attendance_status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                    </select>
+                </td>
+            </tr>`).join('')}</tbody></table>` : '<p>No students enrolled in this session yet.</p>';
+        document.getElementById('genericAdminModal').classList.remove('hidden');
+    } catch (_) { toast('Failed to load enrollments.', 'error'); }
+}
+
+async function updateEnrollmentStatus(enrollmentId, statusVal) {
+    try {
+        const res = await authenticatedFetch(`/training/enrollments/${enrollmentId}`, {
+            method: 'PUT',
+            body: JSON.stringify({ attendance_status: statusVal })
+        });
+        if (res.ok) { toast('Enrollment updated.', 'success'); loadTrainingTab(); }
+    } catch (_) {}
+}
+
+async function loadVisitsTab() {
+    try {
+        const res = await authenticatedFetch(`/visits?academic_year_id=${activeWorkspaceYearId}`);
+        const json = await safeJson(res);
+        visitsCache = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('adminVisitsList').innerHTML = visitsCache.length ? visitsCache.map(v => `
+            <tr>
+                <td><strong>${escapeAdmin(v.company_name)}</strong><div style="font-size:0.76rem;color:var(--text-muted);">${escapeAdmin(v.industry_domain || '')}</div></td>
+                <td>${new Date(v.visit_date).toLocaleString('en-IN')}</td>
+                <td>${escapeAdmin(v.venue)}</td>
+                <td>${v.registered_count}${v.max_capacity ? ' / ' + v.max_capacity : ''}</td>
+                <td><span class="tag">${escapeAdmin(v.status)}</span></td>
+                <td><button class="btn btn-outline" style="padding:4px 10px;font-size:0.76rem;" onclick="manageVisitAttendance('${v.id}', '${escapeAdmin(v.company_name)}')">Registrations &amp; Attendance</button></td>
+            </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No industrial visits scheduled.</td></tr>';
+    } catch (_) {}
+}
+
+async function manageVisitAttendance(visitId, companyName) {
+    try {
+        const res = await authenticatedFetch(`/visits/${visitId}/registrations`);
+        const json = await safeJson(res);
+        const rows = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('genericModalTitle').textContent = `Visit Registrations – ${companyName}`;
+        document.getElementById('genericModalBody').innerHTML = rows.length ? `<table>
+            <thead><tr><th>Student</th><th>RSVP</th><th>Attendance</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+                <td><b>${escapeAdmin(r.full_name)}</b> (${escapeAdmin(r.branch_code)})</td>
+                <td>${escapeAdmin(r.rsvp_status)}</td>
+                <td>
+                    <select class="filter-select" onchange="markSingleVisitAttendance('${visitId}', '${r.user_id}', this.value)">
+                        ${['Pending', 'Present', 'Absent'].map(st => `<option value="${st}" ${r.attendance_status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                    </select>
+                </td>
+            </tr>`).join('')}</tbody></table>` : '<p>No registrations yet.</p>';
+        document.getElementById('genericAdminModal').classList.remove('hidden');
+    } catch (_) { toast('Failed to load registrations.', 'error'); }
+}
+
+async function markSingleVisitAttendance(visitId, userId, statusVal) {
+    try {
+        const res = await authenticatedFetch(`/visits/${visitId}/attendance`, {
+            method: 'PUT',
+            body: JSON.stringify([{ user_id: userId, attendance_status: statusVal }])
+        });
+        if (res.ok) toast('Attendance saved.', 'success');
+    } catch (_) {}
+}
+
+async function viewCompanyComms(companyId, companyName, allYears = false) {
+    try {
+        const res = await authenticatedFetch(`/companies/${companyId}/communications?academic_year_id=${activeWorkspaceYearId}&all_years=${allYears}`);
+        const json = await safeJson(res);
+        const logs = Array.isArray(json.data) ? json.data : [];
+        document.getElementById('genericModalTitle').textContent = `Communication Logs – ${companyName}`;
+        document.getElementById('genericModalBody').innerHTML = `
+            <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-size:0.86rem;"><input type="checkbox" ${allYears ? 'checked' : ''} onchange="viewCompanyComms('${companyId}', '${escapeAdmin(companyName)}', this.checked)"> Show All Years History</label>
+                <span style="font-size:0.82rem;color:var(--text-muted);">${logs.length} log(s)</span>
+            </div>
+            ${logs.length ? logs.map(l => `
+                <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--text-muted);">
+                        <span><b>${escapeAdmin(l.channel)}</b> • AY ${escapeAdmin(l.academic_year_label)}</span>
+                        <span>${new Date(l.contacted_at).toLocaleString('en-IN')}</span>
                     </div>
-                    <div>
-                        <strong>${escapeAdmin(s.full_name || 'N/A')}</strong>
-                        ${s.college_verified ? '<i class="fas fa-check-circle" style="color:#3b82f6;margin-left:4px;font-size:0.75rem;" title="College Verified"></i>' : ''}
-                        <div style="font-size:0.78rem;color:#94a3b8;">${escapeAdmin(s.email || '')}</div>
-                    </div>
-                </div>
-            </td>
-            <td style="color:#64748b;font-size:0.85rem;">${escapeAdmin(s.department || '—')} ${s.batch_year ? '<br><span style="font-size:0.75rem;color:#94a3b8;">Batch ' + escapeAdmin(s.batch_year) + '</span>' : ''}</td>
-            <td>
-                <span class="cgpa-badge ${Number(s.cgpa) >= 8 ? 'cgpa-high' : Number(s.cgpa) >= 6 ? 'cgpa-mid' : 'cgpa-low'}">${Number(s.cgpa || 0).toFixed(1)}</span>
-            </td>
-            <td>
-                <div style="display:flex;flex-wrap:wrap;gap:4px;">${skillPills || '<span style="color:#cbd5e1;font-size:0.8rem;">None</span>'}</div>
-            </td>
-            <td style="text-align:center;">
-                <span class="app-count-badge">${s.total_applications || 0}</span>
-            </td>
-            <td style="text-align:center;">
-                <span class="offer-count-badge ${(s.offers_count || 0) > 0 ? 'has-offers' : ''}">${s.offers_count || 0}</span>
-            </td>
-            <td style="text-align:center;">
-                <div class="ranking-score-badge">${score}</div>
-            </td>
-        </tr>`;
-    }).join('');
+                    <div style="font-weight:700;margin:4px 0;">${escapeAdmin(l.subject)}</div>
+                    <p style="font-size:0.84rem;">${escapeAdmin(l.summary)}</p>
+                </div>`).join('') : '<p style="color:var(--text-muted);">No communications logged for this filter.</p>'}`;
+        document.getElementById('genericAdminModal').classList.remove('hidden');
+    } catch (_) { toast('Failed to load communication logs.', 'error'); }
+}
+
+async function exportCommsCsv() {
+    try {
+        await downloadAuthenticatedFile(`/companies/communications/export?academic_year_id=${activeWorkspaceYearId}&all_years=true`, 'company_communications.csv');
+    } catch (e) { toast(e.message || 'Export failed.', 'error'); }
+}
+
+async function loadAdminStats() {
+    try {
+        const [appsRes, logsRes] = await Promise.all([
+            authenticatedFetch(`/applications/admin-view?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/admin/audit-logs?academic_year_id=${activeWorkspaceYearId}&limit=50`)
+        ]);
+        const appsJ = await safeJson(appsRes, {});
+        const logsJ = await safeJson(logsRes, {});
+        const apps = Array.isArray(appsJ.data) ? appsJ.data : [];
+        const total = apps.length;
+        const short = apps.filter(a => a.status === 'Shortlisted').length;
+        const off = apps.filter(a => a.status === 'Offered').length;
+        const rej = apps.filter(a => a.status === 'Rejected' || a.status === 'Offer Declined / Revoked').length;
+
+        document.getElementById('sTotal').textContent = total;
+        document.getElementById('sShortlisted').textContent = short;
+        document.getElementById('sOffered').textContent = off;
+        document.getElementById('sRejected').textContent = rej;
+
+        const statuses = ['Applied', 'Shortlisted', 'Offered', 'Rejected', 'Offer Declined / Revoked'];
+        document.getElementById('statusBreakdown').innerHTML = statuses.map(s => {
+            const cnt = apps.filter(a => a.status === s).length;
+            const pct = total ? Math.round((cnt / total) * 100) : 0;
+            return `<div style="flex:1;min-width:140px;border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+                <div style="font-size:1.5rem;font-weight:800;">${cnt}</div>
+                <div style="font-size:0.76rem;color:var(--text-muted);">${s} (${pct}%)</div>
+            </div>`;
+        }).join('');
+
+        const logs = Array.isArray(logsJ.data) ? logsJ.data : [];
+        document.getElementById('auditLogsBody').innerHTML = logs.length ? logs.map(l => `
+            <tr>
+                <td style="font-size:0.76rem;">${l.created_at ? new Date(l.created_at).toLocaleString('en-IN') : '—'}</td>
+                <td>${escapeAdmin(l.actor_name)}</td>
+                <td><span class="tag">${escapeAdmin(l.action)}</span></td>
+                <td>${escapeAdmin(l.entity_type)}</td>
+                <td style="font-size:0.78rem;">${escapeAdmin(l.reason || JSON.stringify(l.new_values || {}))}</td>
+            </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;padding:2rem;">No audit logs yet.</td></tr>';
+    } catch (_) {}
+}
+
+// =========================================================
+// FORM BINDINGS
+// =========================================================
+function bindForms() {
+    document.getElementById('createYearForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/academic-years', {
+            method: 'POST',
+            body: JSON.stringify({
+                label: document.getElementById('newYrLabel').value.trim(),
+                start_date: document.getElementById('newYrStart').value || null,
+                end_date: document.getElementById('newYrEnd').value || null,
+                is_active: document.getElementById('newYrActive').checked,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) {
+            toast('Academic year created!', 'success');
+            document.getElementById('createYearModal').classList.add('hidden');
+            await loadAcademicYears();
+        } else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('promoteForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/academic-years/promote', {
+            method: 'POST',
+            body: JSON.stringify({
+                source_year_id: document.getElementById('promSource').value,
+                target_year_id: document.getElementById('promTarget').value,
+                fourth_year_mode: document.getElementById('promFourthMode').value,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) {
+            const s = j.summary || {};
+            toast(`Promotion complete! Promoted: ${s.promoted}, Graduated: ${s.graduated}, Carried over: ${s.carried_over}, Skipped: ${s.skipped}`, 'success');
+            document.getElementById('promoteModal').classList.add('hidden');
+            await loadAcademicYears();
+        } else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('postJobForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const numOrNull = id => { const v = document.getElementById(id).value; return v === '' ? null : parseFloat(v); };
+        const boolOverride = id => { const v = document.getElementById(id).value; return v === '' ? null : v === 'true'; };
+        const branchesRaw = document.getElementById('jobBranches').value;
+        const yearsRaw = document.getElementById('jobStudyYears').value;
+
+        const payload = {
+            academic_year_id: activeWorkspaceYearId,
+            company_id: document.getElementById('jobCompanySelect').value || null,
+            company_name: document.getElementById('jobCompany').value.trim(),
+            role_title: document.getElementById('jobRole').value.trim(),
+            package_lpa: numOrNull('jobPackageLpa'),
+            stipend: document.getElementById('jobStipend').value.trim(),
+            duration: document.getElementById('jobDuration').value.trim(),
+            mode: document.getElementById('jobMode').value,
+            type: document.getElementById('jobType').value,
+            location: document.getElementById('jobLocation').value.trim(),
+            deadline: document.getElementById('jobDeadline').value,
+            required_skills: document.getElementById('jobSkills').value.split(',').map(s => s.trim()).filter(Boolean),
+            min_tenth_pct: numOrNull('jobMin10'),
+            min_twelfth_or_diploma_pct: numOrNull('jobMin12'),
+            min_aggregate_pct: numOrNull('jobMinAgg'),
+            max_active_atkt: document.getElementById('jobMaxAtkt').value !== '' ? parseInt(document.getElementById('jobMaxAtkt').value, 10) : 0,
+            allowed_branches: branchesRaw ? branchesRaw.split(',').map(s => s.trim()).filter(Boolean) : [],
+            allowed_study_years: yearsRaw ? yearsRaw.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n)) : [],
+            allow_dse: document.getElementById('jobAllowDse').value === 'true',
+            allow_higher_studies_override: boolOverride('jobHsOverride'),
+            allow_startup_override: boolOverride('jobStartupOverride'),
+        };
+
+        const res = await authenticatedFetch('/internships', { method: 'POST', body: JSON.stringify(payload) });
+        const j = await safeJson(res);
+        if (res.ok) {
+            toast('Drive posted!', 'success');
+            document.getElementById('postJobForm').reset();
+            await loadWorkspaceContext();
+            await loadCompanies();
+        } else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('adminApplyForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/admin/applications', {
+            method: 'POST',
+            body: JSON.stringify({
+                student_id: document.getElementById('applyStudentSelect').value,
+                internship_id: document.getElementById('applyInternshipSelect').value,
+                override: document.getElementById('applyOverrideCheck').checked,
+                override_reason: document.getElementById('applyOverrideReason').value.trim() || null,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Student nominated successfully!', 'success'); document.getElementById('adminApplyForm').reset(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('policyForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const payload = {
+            academic_year_id: activeWorkspaceYearId,
+            min_aggregate_pct: parseFloat(document.getElementById('polMinAgg').value),
+            max_active_atkt: parseInt(document.getElementById('polMaxAtkt').value, 10),
+            max_offers_per_student: parseInt(document.getElementById('polMaxOffers').value, 10),
+            aptitude_frequency: document.getElementById('polAptFreq').value,
+            min_mock_interview_pct: parseFloat(document.getElementById('polMinMock').value),
+            min_language_test_pct: parseFloat(document.getElementById('polMinLang').value),
+            min_aptitude_avg_pct: parseFloat(document.getElementById('polMinApt').value),
+            allow_higher_studies: document.getElementById('polAllowHs').checked,
+            allow_startup: document.getElementById('polAllowStartup').checked,
+            require_mock_interview_pass: document.getElementById('polReqMock').checked,
+            require_language_test_pass: document.getElementById('polReqLang').checked,
+            require_aptitude_pass: document.getElementById('polReqApt').checked,
+            waive_unscheduled_training_gate: document.getElementById('polWaiveUnsched').checked,
+            ranking_weights: {
+                cgpa: parseFloat(document.getElementById('rwCgpa').value),
+                verified_skills: parseFloat(document.getElementById('rwSkills').value),
+                mock_interview: parseFloat(document.getElementById('rwMock').value),
+                language_test: parseFloat(document.getElementById('rwLang').value),
+                aptitude_avg: parseFloat(document.getElementById('rwApt').value),
+                offers: parseFloat(document.getElementById('rwOffers').value),
+                shortlisted: parseFloat(document.getElementById('rwShort').value),
+                applications: parseFloat(document.getElementById('rwApps').value),
+                college_verified: 5,
+            }
+        };
+        const res = await authenticatedFetch('/admin/policies', { method: 'PUT', body: JSON.stringify(payload) });
+        const j = await safeJson(res);
+        if (res.ok) toast('Policy & weights saved!', 'success'); else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('branchCreateForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/branches', {
+            method: 'POST',
+            body: JSON.stringify({ code: document.getElementById('newBranchCode').value, name: document.getElementById('newBranchName').value })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Branch added!', 'success'); e.target.reset(); loadBranches(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('createExamUserForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/admin/users/exam-section', {
+            method: 'POST',
+            body: JSON.stringify({
+                full_name: document.getElementById('examNewName').value,
+                email: document.getElementById('examNewEmail').value,
+                password: document.getElementById('examNewPass').value,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Exam Section Officer account created!', 'success'); e.target.reset(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('recordAssessmentForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const type = document.getElementById('assTypeSelect').value;
+        const paramInputs = document.querySelectorAll('.ass-param-input');
+        const parameter_scores = paramInputs.length ? {} : null;
+        paramInputs.forEach(inp => { parameter_scores[inp.dataset.key] = parseFloat(inp.value || '0'); });
+
+        const payload = {
+            academic_year_id: activeWorkspaceYearId,
+            user_id: document.getElementById('assStudentSelect').value,
+            assessment_type: type,
+            round_label: document.getElementById('assRoundLabel').value.trim() || null,
+            parameter_scores,
+            score_obtained: parameter_scores ? null : parseFloat(document.getElementById('assScoreObt').value),
+            max_score: parameter_scores ? 100 : parseFloat(document.getElementById('assMaxScore').value),
+            conducted_on: document.getElementById('assDate').value || null,
+            remarks: document.getElementById('assRemarks').value.trim() || null,
+        };
+        const res = await authenticatedFetch('/assessments/record', { method: 'POST', body: JSON.stringify(payload) });
+        const j = await safeJson(res);
+        if (res.ok) { toast(`Assessment recorded (${j.data.percentage}%)`, 'success'); loadAssessmentsTab(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('createTrainingForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/training/sessions', {
+            method: 'POST',
+            body: JSON.stringify({
+                academic_year_id: activeWorkspaceYearId,
+                title: document.getElementById('trTitle').value,
+                category: document.getElementById('trCategory').value,
+                trainer_name: document.getElementById('trTrainer').value,
+                schedule_datetime: document.getElementById('trDate').value || null,
+                venue: document.getElementById('trVenue').value,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Training session scheduled!', 'success'); e.target.reset(); await loadWorkspaceContext(); loadTrainingTab(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('createVisitForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const capVal = document.getElementById('visCap').value;
+        const res = await authenticatedFetch('/visits', {
+            method: 'POST',
+            body: JSON.stringify({
+                academic_year_id: activeWorkspaceYearId,
+                company_name: document.getElementById('visCompany').value,
+                industry_domain: document.getElementById('visDomain').value,
+                venue: document.getElementById('visVenue').value,
+                visit_date: document.getElementById('visDate').value,
+                rsvp_deadline: document.getElementById('visDeadline').value || null,
+                max_capacity: capVal ? parseInt(capVal, 10) : null,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Industrial visit scheduled!', 'success'); e.target.reset(); await loadWorkspaceContext(); loadVisitsTab(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('createCompanyForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await authenticatedFetch('/companies', {
+            method: 'POST',
+            body: JSON.stringify({
+                name: document.getElementById('compName').value,
+                industry: document.getElementById('compIndustry').value,
+                location: document.getElementById('compLocation').value,
+                relationship_status: document.getElementById('compRelStatus').value,
+                hr_name: document.getElementById('compHrName').value,
+                hr_email: document.getElementById('compHrEmail').value,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Company added!', 'success'); e.target.reset(); loadCompanies(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('createCommForm')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const cid = document.getElementById('commCompanySelect').value;
+        if (!cid) { toast('Select a company.', 'warning'); return; }
+        const res = await authenticatedFetch(`/companies/${cid}/communications`, {
+            method: 'POST',
+            body: JSON.stringify({
+                academic_year_id: activeWorkspaceYearId,
+                channel: document.getElementById('commChannel').value,
+                subject: document.getElementById('commSubject').value,
+                summary: document.getElementById('commSummary').value,
+            })
+        });
+        const j = await safeJson(res);
+        if (res.ok) { toast('Communication logged!', 'success'); e.target.reset(); loadCompanies(); }
+        else toast(getErrorMessage(j), 'error');
+    });
+
+    document.getElementById('adminSearch')?.addEventListener('input', filterAdminApps);
 }

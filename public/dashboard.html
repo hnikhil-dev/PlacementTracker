@@ -8,9 +8,82 @@
 
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
-        rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .scorecard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .gate-card {
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.82rem;
+            background: var(--white);
+        }
+        .gate-card.ok { border-color: #86efac; background: #f0fdf4; color: #166534; }
+        .gate-card.fail { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+        [data-theme="dark"] .gate-card.ok { background: #14532d; color: #bbf7d0; border-color: #166534; }
+        [data-theme="dark"] .gate-card.fail { background: #450a0a; color: #fecaca; border-color: #991b1b; }
+
+        .resume-split {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 1.5rem;
+            align-items: start;
+        }
+        @media (max-width: 1024px) {
+            .resume-split { grid-template-columns: 1fr; }
+        }
+        .ats-preview-sheet {
+            background: #fff;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 1.5rem;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 0.84rem;
+            line-height: 1.45;
+            position: sticky;
+            top: 84px;
+        }
+        .ats-sec-hdr {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #1a7a32;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 3px;
+            margin: 12px 0 6px;
+        }
+        .dyn-item-card {
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+            background: rgba(248, 250, 252, 0.6);
+        }
+        [data-theme="dark"] .dyn-item-card {
+            background: rgba(15, 23, 42, 0.6);
+        }
+        .elig-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 0.74rem;
+            font-weight: 700;
+        }
+        .elig-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+        .elig-no { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    </style>
 </head>
 
 <body>
@@ -28,22 +101,19 @@
         </button>
     </div>
 
-    <!-- ====== SIDEBAR OVERLAY (mobile) ====== -->
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
 
-    <!-- ====== TOAST CONTAINER ====== -->
     <div id="toastContainer" aria-live="polite" aria-atomic="true"
         style="position:fixed;top:70px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:10px;pointer-events:none;">
     </div>
 
     <div class="dashboard-container">
-
-        <!-- ====== SIDEBAR / TOPNAV ====== -->
+        <!-- ====== TOPNAV / SIDEBAR ====== -->
         <aside class="sidebar" id="mainSidebar">
             <button class="sidebar-close-btn" onclick="closeSidebar()" aria-label="Close menu">
                 <i class="fas fa-times"></i>
             </button>
-            <div class="brand">
+            <div class="brand" style="margin-right:1.25rem;font-size:1.15rem;">
                 <i class="fas fa-graduation-cap"></i>
                 <span>Placement Tracker</span>
             </div>
@@ -53,7 +123,7 @@
                     <i class="fas fa-briefcase"></i> Opportunities
                 </li>
                 <li class="nav-item" id="nav-bookmarks" onclick="switchTab('bookmarks')">
-                    <i class="fas fa-bookmark"></i> Saved Jobs
+                    <i class="fas fa-bookmark"></i> Saved
                     <span id="bookmarkBadge" class="nav-badge hidden">0</span>
                 </li>
                 <li class="nav-item" id="nav-applications" onclick="switchTab('applications')">
@@ -63,20 +133,28 @@
                 <li class="nav-item" id="nav-profile" onclick="switchTab('profile')">
                     <i class="fas fa-id-badge"></i> My Profile
                 </li>
+                <li class="nav-item" id="nav-resume" onclick="switchTab('resume')">
+                    <i class="fas fa-file-signature"></i> Resume Builder
+                </li>
+                <li class="nav-item" id="nav-training" onclick="switchTab('training')">
+                    <i class="fas fa-chalkboard-teacher"></i> Training
+                </li>
+                <li class="nav-item" id="nav-visits" onclick="switchTab('visits')">
+                    <i class="fas fa-industry"></i> Visits
+                </li>
             </ul>
 
-            <!-- Dark Mode Toggle -->
             <div class="dark-toggle" onclick="toggleDarkMode()" title="Toggle Dark Mode">
                 <i class="fas fa-moon" id="darkModeIcon"></i>
-                <span id="darkModeLabel">Dark Mode</span>
+                <span id="darkModeLabel">Dark</span>
             </div>
 
             <div class="user-profile">
                 <div class="user-avatar" id="avatar">U</div>
-                <div style="margin-left:10px; overflow:hidden; flex:1;">
-                    <div style="font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"
+                <div style="margin-left:8px; overflow:hidden; flex:1;">
+                    <div style="font-weight:bold; font-size:0.84rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"
                         id="userName">Student</div>
-                    <div style="font-size:0.8rem; color:#6b7280; cursor:pointer;" onclick="logout()">
+                    <div style="font-size:0.75rem; color:#6b7280; cursor:pointer;" onclick="logout()">
                         <i class="fas fa-sign-out-alt"></i> Logout
                     </div>
                 </div>
@@ -88,21 +166,21 @@
 
             <!-- ========== JOBS TAB ========== -->
             <div id="tab-jobs">
-                <div class="header"
-                    style="flex-direction:column; align-items:flex-start; gap:12px; margin-bottom:1.5rem;">
-                    <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
-                        <h1 style="font-size:1.6rem;">Active Opportunities</h1>
-                        <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;"
-                            onclick="loadJobs()">
+                <div class="header" style="flex-direction:column; align-items:flex-start; gap:12px; margin-bottom:1.5rem;">
+                    <div style="display:flex; justify-content:space-between; width:100%; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <h1 style="font-size:1.6rem;">Active Opportunities <span id="activeYearPill" class="tag" style="vertical-align:middle;"></span></h1>
+                        </div>
+                        <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;" onclick="loadJobs()">
                             <i class="fas fa-sync"></i> Refresh
                         </button>
                     </div>
 
-                    <!-- Search + Filters -->
+                    <div id="jobsOfferBanner" class="hidden" style="width:100%;background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:10px 14px;border-radius:10px;font-size:0.86rem;font-weight:600;"></div>
+
                     <div class="search-bar-container">
                         <div style="position:relative; flex:1; min-width:200px;">
-                            <i class="fas fa-search"
-                                style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#94a3b8;"></i>
+                            <i class="fas fa-search" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#94a3b8;"></i>
                             <input type="text" id="searchInput" class="search-input"
                                 placeholder="Search by role, company, or skill... (Press / to focus)"
                                 oninput="debounceSearch()" />
@@ -116,7 +194,8 @@
                             </select>
                             <select id="matchFilter" class="filter-select" onchange="applyFilters()">
                                 <option value="all">All Jobs</option>
-                                <option value="match">Perfect Match</option>
+                                <option value="eligible">Eligible Only</option>
+                                <option value="match">Skill Match</option>
                                 <option value="saved">Saved Only</option>
                             </select>
                             <select id="skillCoverageFilter" class="filter-select" onchange="applyFilters()">
@@ -127,14 +206,12 @@
                         </div>
                     </div>
 
-                    <!-- Type Toggle -->
                     <div style="display:flex; align-items:center; gap:12px; width:100%; flex-wrap:wrap;">
                         <div class="toggle-container">
                             <button id="btnAll" onclick="setJobType('All')" class="toggle-btn active-toggle">
                                 <i class="fas fa-layer-group"></i> All
                             </button>
-                            <button id="btnInternship" onclick="setJobType('Internship')"
-                                class="toggle-btn inactive-toggle">
+                            <button id="btnInternship" onclick="setJobType('Internship')" class="toggle-btn inactive-toggle">
                                 <i class="fas fa-user-graduate"></i> Internships
                             </button>
                             <button id="btnJob" onclick="setJobType('Job')" class="toggle-btn inactive-toggle">
@@ -157,58 +234,46 @@
             <div id="tab-bookmarks" class="hidden">
                 <div class="header">
                     <h1>Saved Jobs</h1>
-                    <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;"
-                        onclick="clearBookmarks()">
+                    <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;" onclick="clearBookmarks()">
                         <i class="fas fa-trash"></i> Clear All
                     </button>
                 </div>
-                <div class="jobs-grid" id="bookmarksList">
-                    <div class="empty-state">
-                        <i class="fas fa-bookmark" style="font-size:3rem; color:#cbd5e1;"></i>
-                        <p>No saved jobs yet.<br>Click the bookmark icon on any job card.</p>
-                    </div>
-                </div>
+                <div class="jobs-grid" id="bookmarksList"></div>
             </div>
 
             <!-- ========== APPLICATIONS TAB ========== -->
             <div id="tab-applications" class="hidden">
                 <div class="header">
                     <h1>My Applications</h1>
-                    <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;"
-                        onclick="loadApplications()">
+                    <button class="btn btn-outline" style="padding:8px 16px; font-size:0.85rem;" onclick="loadApplications()">
                         <i class="fas fa-sync"></i> Refresh
                     </button>
                 </div>
 
-                <!-- Stats Row  -->
                 <div class="stats-container" style="margin-bottom:2rem;">
                     <div class="stat-card">
-                        <div class="stat-icon" style="background:#e0e7ff;color:var(--primary);"><i
-                                class="fas fa-paper-plane"></i></div>
+                        <div class="stat-icon" style="background:#e0e7ff;color:var(--primary);"><i class="fas fa-paper-plane"></i></div>
                         <div>
                             <div class="stat-number counter" id="statApplied">0</div>
                             <div class="stat-label">Applied</div>
                         </div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-icon" style="background:#fef3c7;color:#d97706;"><i class="fas fa-star"></i>
-                        </div>
+                        <div class="stat-icon" style="background:#fef3c7;color:#d97706;"><i class="fas fa-star"></i></div>
                         <div>
                             <div class="stat-number counter" id="statShortlisted" style="color:#d97706;">0</div>
                             <div class="stat-label">Shortlisted</div>
                         </div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-icon" style="background:#dcfce7;color:#16a34a;"><i
-                                class="fas fa-handshake"></i></div>
+                        <div class="stat-icon" style="background:#dcfce7;color:#16a34a;"><i class="fas fa-handshake"></i></div>
                         <div>
                             <div class="stat-number counter" id="statOffered" style="color:#16a34a;">0</div>
                             <div class="stat-label">Offered</div>
                         </div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-icon" style="background:#ecfdf3;color:#25a244;"><i
-                                class="fas fa-shield-halved"></i></div>
+                        <div class="stat-icon" style="background:#ecfdf3;color:#25a244;"><i class="fas fa-shield-halved"></i></div>
                         <div>
                             <div class="stat-number counter" id="statVerified" style="color:#25a244;">0</div>
                             <div class="stat-label">Verified Skills</div>
@@ -219,25 +284,13 @@
                 <div class="card" style="overflow-x:auto; padding:0;">
                     <table style="width:100%; border-collapse:collapse; min-width:500px;">
                         <thead>
-                            <tr style="text-align:left; border-bottom:2px solid #f3f4f6; background:#f8fafc;">
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Company</th>
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Role</th>
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Status</th>
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Reason</th>
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Date</th>
-                                <th
-                                    style="padding:14px 16px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:#64748b;">
-                                    Action</th>
+                            <tr>
+                                <th>Company</th>
+                                <th>Role</th>
+                                <th>Status</th>
+                                <th>Notes / Override</th>
+                                <th>Date</th>
+                                <th>Action</th>
                             </tr>
                         </thead>
                         <tbody id="applicationsList"></tbody>
@@ -245,90 +298,347 @@
                 </div>
             </div>
 
-            <!-- ========== PROFILE TAB ========== -->
+            <!-- ========== MY PROFILE TAB (Academic Marks, Consent & Expectations) ========== -->
             <div id="tab-profile" class="hidden">
-
                 <div class="header" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
-                    <h1>My Official Profile</h1>
+                    <div>
+                        <h1>My Academic Profile &amp; Consent</h1>
+                        <p id="profileHeaderSub" style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;"></p>
+                    </div>
                     <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <button onclick="downloadProfile()" class="btn btn-outline">
-                            <i class="fas fa-id-card"></i> Placement Profile
+                        <button onclick="downloadServerResumePdf()" class="btn btn-outline">
+                            <i class="fas fa-file-pdf"></i> Official ATS Resume PDF
                         </button>
-                        <button onclick="openSkillGapAnalysis()" class="btn btn-primary"
-                            style="background:linear-gradient(135deg,#25a244,#1a7a32);">
+                        <button onclick="openSkillGapAnalysis()" class="btn btn-primary">
                             <i class="fas fa-chart-line"></i> AI Gap Analysis
                         </button>
                     </div>
                 </div>
 
                 <!-- Profile Completion Bar -->
-                <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-                        <span style="font-weight:600; color:#1e293b;"><i class="fas fa-chart-bar"
-                                style="color:var(--primary); margin-right:8px;"></i>Profile Strength</span>
-                        <span id="profileScoreLabel"
-                            style="font-weight:700; color:var(--primary); font-size:1.1rem;">0%</span>
+                <div class="card" style="margin-bottom:1.25rem; padding:1.25rem;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+                        <span style="font-weight:600;"><i class="fas fa-chart-bar" style="color:var(--primary);margin-right:8px;"></i>Profile Strength</span>
+                        <span id="profileScoreLabel" style="font-weight:700; color:var(--primary); font-size:1.1rem;">0%</span>
                     </div>
                     <div class="progress-bar-track">
                         <div class="progress-bar-fill" id="profileScoreBar" style="width:0%;"></div>
                     </div>
-                    <p id="profileScoreHint" style="font-size:0.8rem; color:#64748b; margin-top:8px;">Upload your resume
-                        to boost your profile score.</p>
+                    <p id="profileScoreHint" style="font-size:0.8rem; color:#64748b; margin-top:6px;"></p>
                 </div>
 
-                <!-- Printable Profile -->
-                <div id="printable-profile" class="card profile-card"
-                    style="margin-bottom:2rem; border:1px solid #e2e8f0; position:relative; overflow:hidden;">
-                    <div
-                        style="position:absolute; top:-10px; right:-10px; opacity:0.04; font-size:8rem; color:var(--primary); pointer-events:none;">
-                        <i class="fas fa-university"></i>
+                <!-- Eligibility Scorecard Banner -->
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                        <h3 style="font-size:1.05rem;"><i class="fas fa-clipboard-check" style="color:var(--primary);margin-right:8px;"></i>Live Placement Eligibility Scorecard</h3>
+                        <span id="scorecardOverallBadge" class="elig-pill elig-no">Checking...</span>
                     </div>
+                    <div id="eligibilityScorecardGrid" class="scorecard-grid"></div>
+                </div>
 
-                    <div class="profile-header"
-                        style="text-align:center; margin-bottom:2rem; padding-bottom:2rem; border-bottom:1px dashed #e2e8f0;">
-                        <div class="profile-avatar">
-                            <span id="profileInitials">ST</span>
+                <!-- Academic Marks & Verification Form -->
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:1rem;">
+                        <div>
+                            <h3 style="font-size:1.05rem;"><i class="fas fa-graduation-cap" style="color:var(--primary);margin-right:8px;"></i>Academic Credentials (Exam Section Verified)</h3>
+                            <p style="font-size:0.82rem;color:var(--text-muted);margin-top:2px;">Marks lock automatically once verified by Exam Section.</p>
                         </div>
-                        <h2 id="profileName" style="margin-top:1rem; color:var(--dark); font-size:1.4rem;">Student Name
-                        </h2>
-                        <p id="profileEmail" style="color:#64748b; margin-bottom:12px;">student@college.edu</p>
-                        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-                            <span id="collegeVerifiedBadge" class="tag"
-                                style="background:#ecfdf3; color:#166534; border:1px solid #bbf7d0; padding:5px 14px; display:none;">
-                                <i class="fas fa-check-circle"></i> College Verified
+                        <span id="examVerificationBanner" class="elig-pill">Pending</span>
+                    </div>
+                    <div id="examRemarkBanner" class="hidden" style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:10px 14px;border-radius:8px;margin-bottom:1rem;font-size:0.86rem;"></div>
+
+                    <form id="academicProfileForm">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label">Full Name *</label>
+                                <input type="text" id="profFullName" class="form-input" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Roll No / PRN</label>
+                                <input type="text" id="profRollNo" class="form-input" placeholder="e.g. COMP2027-042">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Branch *</label>
+                                <select id="profBranch" class="form-input"></select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Study Year *</label>
+                                <select id="profStudyYear" class="form-input">
+                                    <option value="1">1st Year</option>
+                                    <option value="2">2nd Year</option>
+                                    <option value="3">3rd Year</option>
+                                    <option value="4">4th Year</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Admission Type</label>
+                                <select id="profIsDse" class="form-input" onchange="toggleProfileDse()">
+                                    <option value="false">Regular (10th + 12th)</option>
+                                    <option value="true">Direct Second Year (DSE / Diploma)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Passing Batch Year</label>
+                                <input type="number" id="profBatchYear" class="form-input" min="2020" max="2035">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">10th Percentage *</label>
+                                <input type="number" step="0.01" min="0" max="100" id="profTenth" class="form-input" placeholder="e.g. 88.40">
+                            </div>
+                            <div class="form-group" id="profTwelfthWrap">
+                                <label class="form-label">12th Percentage *</label>
+                                <input type="number" step="0.01" min="0" max="100" id="profTwelfth" class="form-input" placeholder="e.g. 84.20">
+                            </div>
+                            <div class="form-group hidden" id="profDiplomaWrap">
+                                <label class="form-label">Diploma Percentage *</label>
+                                <input type="number" step="0.01" min="0" max="100" id="profDiploma" class="form-input" placeholder="e.g. 86.50">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Current Aggregate % (all completed sems) *</label>
+                                <input type="number" step="0.01" min="0" max="100" id="profAggregate" class="form-input" placeholder="e.g. 74.50">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Current CGPA (0–10)</label>
+                                <input type="number" step="0.01" min="0" max="10" id="profCgpa" class="form-input" placeholder="e.g. 8.35">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Active ATKT / Backlogs Count *</label>
+                                <input type="number" min="0" id="profAtkt" class="form-input" placeholder="Enter 0 if none">
+                            </div>
+                        </div>
+
+                        <hr style="border:none;border-top:1px solid var(--border);margin:1.25rem 0;">
+
+                        <h3 style="font-size:1.05rem;margin-bottom:0.8rem;"><i class="fas fa-handshake" style="color:var(--primary);margin-right:8px;"></i>Career Track, Consent &amp; Expectations</h3>
+                        <div id="consentLockNotice" class="hidden" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:10px 14px;border-radius:8px;margin-bottom:1rem;font-size:0.84rem;">
+                            <i class="fas fa-lock"></i> Consent &amp; Career Track are locked because you have active applications in this academic year. Contact Placement Admin or Exam Section to change.
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label">Career Preference *</label>
+                                <select id="profCareerPref" class="form-input">
+                                    <option value="Placement">Campus Placement</option>
+                                    <option value="Higher Studies">Higher Studies</option>
+                                    <option value="Startup">Startup / Entrepreneurship</option>
+                                    <option value="Already Employed">Already Employed</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">English Proficiency Self-Gradation</label>
+                                <select id="profEnglishGrad" class="form-input">
+                                    <option value="">-- Select Level --</option>
+                                    <option value="Excellent">Excellent</option>
+                                    <option value="Good">Good</option>
+                                    <option value="Average">Average</option>
+                                    <option value="Poor">Poor</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Preferred Companies / Domains (comma-separated)</label>
+                                <input type="text" id="profExpCompanies" class="form-input" placeholder="e.g. Google, Microsoft, FinTech">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Preferred Locations (comma-separated)</label>
+                                <input type="text" id="profExpLocations" class="form-input" placeholder="e.g. Pune, Bengaluru, Remote">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Expected Minimum Package (LPA)</label>
+                                <input type="number" step="0.5" min="0" id="profExpPackage" class="form-input" placeholder="e.g. 6.0">
+                            </div>
+                        </div>
+
+                        <label style="display:flex;align-items:flex-start;gap:10px;background:rgba(37,162,68,0.06);padding:12px;border-radius:10px;border:1px solid var(--border);margin-bottom:1.25rem;cursor:pointer;">
+                            <input type="checkbox" id="profConsentSigned" style="margin-top:4px;">
+                            <span style="font-size:0.86rem;">
+                                <strong>Official Placement Consent:</strong> I agree to abide by the college's Placement Policy (including the maximum offer cap and drive discipline rules) and confirm all submitted details are accurate.
                             </span>
-                        </div>
-                    </div>
+                        </label>
 
-                    <div class="profile-section">
-                        <h3 style="margin-bottom:1rem; color:var(--dark); display:flex; align-items:center; gap:10px;">
-                            <i class="fas fa-layer-group" style="color:var(--primary);"></i> Skill Competency
-                        </h3>
-                        <p style="font-size:0.85rem; color:#64748b; margin-bottom:1.5rem;">
-                            Skills with <span
-                                style="background:linear-gradient(135deg,#fef3c7,#fde68a); color:#b45309; padding:2px 8px; border-radius:4px; border:1px solid #fcd34d; font-weight:600;">Gold
-                                Badge</span> are AI-verified.
-                        </p>
-                        <div id="skills-container" style="display:flex; flex-wrap:wrap; gap:10px;">
-                            <p style="color:#94a3b8; font-style:italic;">Upload a resume to extract your skills.</p>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline" onclick="saveProfile(false)">
+                                <i class="fas fa-save"></i> Save Draft
+                            </button>
+                            <button type="button" id="btnSubmitVerification" class="btn btn-primary" onclick="saveProfile(true)">
+                                <i class="fas fa-paper-plane"></i> Save &amp; Submit for Exam Verification
+                            </button>
                         </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- ========== RESUME BUILDER TAB (Replaces External PDF Upload) ========== -->
+            <div id="tab-resume" class="hidden">
+                <div class="header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h1>In-Portal ATS Resume Builder</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Verified academic marks* are auto-synced from Exam Section and cannot be edited manually.</p>
+                    </div>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <select id="resTemplate" class="filter-select" onchange="renderLiveAtsPreview()">
+                            <option value="ats-classic">ATS Classic</option>
+                            <option value="ats-modern">ATS Modern Green</option>
+                            <option value="ats-compact">ATS Compact Navy</option>
+                        </select>
+                        <button class="btn btn-outline" onclick="saveResumeBuilder()">
+                            <i class="fas fa-save"></i> Save Resume
+                        </button>
+                        <button class="btn btn-primary" onclick="downloadServerResumePdf()">
+                            <i class="fas fa-download"></i> Export Official ATS PDF
+                        </button>
                     </div>
                 </div>
 
-                <!-- Resume Upload -->
-                <div class="resume-section" id="resumeDropZone"
-                    ondragover="event.preventDefault(); this.classList.add('drag-over')"
-                    ondragleave="this.classList.remove('drag-over')" ondrop="handleResumeDrop(event)">
-                    <i class="fas fa-cloud-upload-alt resume-icon"></i>
-                    <div class="resume-label">Update Your Resume</div>
-                    <div class="resume-subtext">Drag & drop or click to select a PDF</div>
-                    <input type="file" id="resumeInput" accept=".pdf" onchange="uploadResume()">
-                    <label for="resumeInput" class="upload-btn-label">
-                        <i class="fas fa-folder-open" style="margin-right:8px;"></i> Select PDF
-                    </label>
-                    <div id="uploadStatus" class="hidden" style="margin-top:1.5rem;"></div>
+                <div class="resume-split">
+                    <!-- LEFT: STRUCTURED EDITOR -->
+                    <div>
+                        <div class="card" style="margin-bottom:1.25rem;">
+                            <h3 style="margin-bottom:12px;font-size:1rem;"><i class="fas fa-user-tie" style="color:var(--primary);margin-right:6px;"></i>Header &amp; Contact</h3>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label">Professional Headline</label>
+                                    <input type="text" id="resHeadline" class="form-input" placeholder="e.g. Final Year Computer Engineering Student" oninput="renderLiveAtsPreview()">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Phone</label>
+                                    <input type="text" id="resPhone" class="form-input" placeholder="+91 98XXXXXXXX" oninput="renderLiveAtsPreview()">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">LinkedIn URL</label>
+                                    <input type="url" id="resLinkedin" class="form-input" placeholder="https://linkedin.com/in/..." oninput="renderLiveAtsPreview()">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">GitHub URL</label>
+                                    <input type="url" id="resGithub" class="form-input" placeholder="https://github.com/..." oninput="renderLiveAtsPreview()">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Portfolio URL</label>
+                                <input type="url" id="resPortfolio" class="form-input" placeholder="https://..." oninput="renderLiveAtsPreview()">
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label class="form-label">Career Objective</label>
+                                <textarea id="resObjective" rows="3" class="form-input" placeholder="Concise summary of your goals and strengths..." oninput="renderLiveAtsPreview()"></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Skills Picker + AI Verification -->
+                        <div class="card" style="margin-bottom:1.25rem;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                                <h3 style="font-size:1rem;"><i class="fas fa-code" style="color:var(--primary);margin-right:6px;"></i>Skills &amp; AI Verification</h3>
+                                <span style="font-size:0.78rem;color:var(--text-muted);">Max 15 unverified self-reported skills; verify via AI Quiz for Gold Badge</span>
+                            </div>
+                            <div style="display:flex;gap:8px;margin-bottom:12px;">
+                                <input type="text" id="skillPickerInput" list="skillsCatalogList" class="form-input" placeholder="Pick or type a skill (e.g. Python, React)...">
+                                <datalist id="skillsCatalogList"></datalist>
+                                <button type="button" class="btn btn-primary" onclick="addSkillFromPicker()"><i class="fas fa-plus"></i> Add</button>
+                            </div>
+                            <div id="skills-container" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+                        </div>
+
+                        <!-- Projects -->
+                        <div class="card" style="margin-bottom:1.25rem;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                                <h3 style="font-size:1rem;"><i class="fas fa-laptop-code" style="color:var(--primary);margin-right:6px;"></i>Projects</h3>
+                                <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="addResumeItem('projects')"><i class="fas fa-plus"></i> Add Project</button>
+                            </div>
+                            <div id="resProjectsList"></div>
+                        </div>
+
+                        <!-- Experience -->
+                        <div class="card" style="margin-bottom:1.25rem;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                                <h3 style="font-size:1rem;"><i class="fas fa-briefcase" style="color:var(--primary);margin-right:6px;"></i>Experience &amp; Internships</h3>
+                                <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="addResumeItem('experience')"><i class="fas fa-plus"></i> Add Experience</button>
+                            </div>
+                            <div id="resExperienceList"></div>
+                        </div>
+
+                        <!-- Certifications & Achievements -->
+                        <div class="card">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                                <h3 style="font-size:1rem;"><i class="fas fa-award" style="color:var(--primary);margin-right:6px;"></i>Certifications &amp; Achievements</h3>
+                                <div style="display:flex;gap:6px;">
+                                    <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="addResumeItem('certifications')"><i class="fas fa-plus"></i> Cert</button>
+                                    <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="addResumeItem('achievements')"><i class="fas fa-plus"></i> Achievement</button>
+                                </div>
+                            </div>
+                            <div id="resCertificationsList"></div>
+                            <div id="resAchievementsList"></div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT: LIVE ATS PREVIEW -->
+                    <div id="atsLivePreview" class="ats-preview-sheet"></div>
+                </div>
+            </div>
+
+            <!-- ========== ASSESSMENTS & TRAINING TAB ========== -->
+            <div id="tab-training" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Assessments &amp; Training</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Your Mock Interview, Language &amp; Aptitude scores and assigned Training Sessions.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="loadTrainingAndAssessments()">
+                        <i class="fas fa-sync"></i> Refresh
+                    </button>
                 </div>
 
+                <div class="stats-container" id="studentAssessSummary"></div>
+
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:10px;font-size:1rem;"><i class="fas fa-exclamation-triangle" style="color:#d97706;margin-right:8px;"></i>Auto-Identified Training Needs</h3>
+                    <div id="studentTrainingNeeds" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+                </div>
+
+                <div class="card" style="margin-bottom:1.5rem;padding:0;overflow-x:auto;">
+                    <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);font-weight:700;">Enrolled Training Sessions</div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Session</th>
+                                <th>Category</th>
+                                <th>Schedule / Venue</th>
+                                <th>Source &amp; Reason</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentTrainingSessions"></tbody>
+                    </table>
+                </div>
+
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);font-weight:700;">Recorded Assessment History</div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Assessment Type</th>
+                                <th>Round</th>
+                                <th>Score</th>
+                                <th>Percentage</th>
+                                <th>Result</th>
+                                <th>Date</th>
+                                <th>Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentAssessmentRows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== INDUSTRIAL VISITS TAB ========== -->
+            <div id="tab-visits" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Industrial Visits</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Explore upcoming industry visits, RSVP before the deadline, and view attendance.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="loadStudentVisits()">
+                        <i class="fas fa-sync"></i> Refresh
+                    </button>
+                </div>
+                <div class="jobs-grid" id="studentVisitsList"></div>
             </div>
 
         </main>
@@ -337,8 +647,7 @@
     <!-- ====== QUIZ MODAL ====== -->
     <div id="quizModal" class="modal hidden">
         <div class="modal-content glass-card">
-            <div class="modal-header"
-                style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
                 <h2 style="color:var(--primary); display:flex; align-items:center; gap:8px; font-size:1.2rem;">
                     <i class="fas fa-brain"></i> AI Skill Assessment
                 </h2>
@@ -351,66 +660,49 @@
             </div>
 
             <div id="quizBody">
-                <!-- Loading state -->
                 <div id="quizLoading" class="hidden" style="text-align:center; padding:3rem;">
-                    <i class="fas fa-brain fa-spin"
-                        style="font-size:3rem; color:var(--primary); margin-bottom:1rem;"></i>
-                    <h3 style="color:#1e293b;">AI Generating Your Exam...</h3>
+                    <i class="fas fa-brain fa-spin" style="font-size:3rem; color:var(--primary); margin-bottom:1rem;"></i>
+                    <h3>AI Generating Your Exam...</h3>
                     <p style="color:#64748b;">Creating 5 unique questions just for you.</p>
-                    <div style="margin-top:1rem; height:4px; background:#e2e8f0; border-radius:2px; overflow:hidden;">
-                        <div
-                            style="height:100%; background:linear-gradient(90deg, var(--primary), var(--primary-dark)); animation:loadingBar 2s infinite;">
-                        </div>
-                    </div>
                 </div>
 
-                <!-- Quiz Questions -->
                 <div id="quizQuestions" class="hidden">
-                    <div
-                        style="background:#f8fafc; padding:10px 15px; border-radius:8px; margin-bottom:1.5rem; border-left:4px solid var(--primary);">
-                        <h3 id="quizSkillTitle" style="font-size:1rem; color:var(--dark); margin:0;"></h3>
-                        <p style="font-size:0.75rem; color:#64748b; margin:4px 0 0;">Score 4/5 or above to earn a
-                            Verified Gold Badge</p>
+                    <div style="background:#f8fafc; padding:10px 15px; border-radius:8px; margin-bottom:1.5rem; border-left:4px solid var(--primary);">
+                        <h3 id="quizSkillTitle" style="font-size:1rem; color:#0f172a; margin:0;"></h3>
+                        <p style="font-size:0.75rem; color:#64748b; margin:4px 0 0;">Score 4/5 or above to earn a Verified Gold Badge (graded securely on server)</p>
                     </div>
                     <div style="height:4px; background:#e2e8f0; border-radius:2px; margin-bottom:1.5rem;">
-                        <div id="quizProgressFill"
-                            style="height:100%; background:var(--primary); border-radius:2px; width:0%; transition:width 0.3s;">
-                        </div>
+                        <div id="quizProgressFill" style="height:100%; background:var(--primary); border-radius:2px; width:0%; transition:width 0.3s;"></div>
                     </div>
                     <form id="quizForm"></form>
-                    <button onclick="submitQuiz()" class="btn btn-primary"
-                        style="width:100%; margin-top:1.5rem; justify-content:center; padding:14px;">
+                    <button onclick="submitQuiz()" class="btn btn-primary" style="width:100%; margin-top:1.5rem; justify-content:center; padding:14px;">
                         Submit Answers <i class="fas fa-paper-plane" style="margin-left:8px;"></i>
                     </button>
                 </div>
 
-                <!-- Result -->
                 <div id="quizResult" class="hidden" style="text-align:center; padding:1.5rem;">
                     <i id="resultIcon" class="fas fa-trophy" style="font-size:4rem; margin-bottom:1rem;"></i>
                     <h3 id="resultTitle" style="font-size:1.4rem; margin-bottom:0.5rem;"></h3>
                     <p id="resultMessage" style="color:#64748b; margin-bottom:1.2rem;"></p>
 
-                    <!-- AI Feedback Box -->
-                    <div id="aiFeedbackBox" class="hidden"
-                        style="background:#f8fafc; border-radius:12px; padding:1rem; margin-bottom:1.2rem; text-align:left; border:1px solid #e2e8f0;">
+                    <div id="aiFeedbackBox" class="hidden" style="background:#f8fafc; border-radius:12px; padding:1rem; margin-bottom:1.2rem; text-align:left; border:1px solid #e2e8f0;">
                         <p style="font-weight:600; color:#1e293b; margin-bottom:6px; font-size:0.9rem;">
                             <i class="fas fa-robot" style="color:var(--primary);"></i> AI Coach Says:
                         </p>
                         <p id="aiFeedbackText" style="color:#475569; font-size:0.85rem; line-height:1.7;"></p>
                     </div>
 
-                    <!-- Study Resources (fail only) -->
-                    <div id="studyResourcesBox" class="hidden"
-                        style="background:#fffbeb; border-radius:12px; padding:1rem; margin-bottom:1.2rem; border:1px solid #fcd34d; text-align:left;">
+                    <div id="studyResourcesBox" class="hidden" style="background:#fffbeb; border-radius:12px; padding:1rem; margin-bottom:1.2rem; border:1px solid #fcd34d; text-align:left;">
                         <p style="font-weight:600; color:#b45309; margin-bottom:8px; font-size:0.9rem;">
                             <i class="fas fa-book-open"></i> Free Study Resources
                         </p>
                         <div id="studyResourcesList"></div>
                     </div>
 
-                    <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-                        <button onclick="retryCurrentSkill()" class="btn btn-outline" id="retryBtn"
-                            style="display:none;">
+                    <div id="quizResultMatchContainer"></div>
+
+                    <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:1rem;">
+                        <button onclick="retryCurrentSkill()" class="btn btn-outline" id="retryBtn" style="display:none;">
                             <i class="fas fa-redo"></i> Retry (Wait 24h)
                         </button>
                         <button onclick="closeModal()" class="btn btn-primary">Close</button>
@@ -432,13 +724,11 @@
                 </button>
             </div>
             <div id="skillGapContent">
-                <p style="color:#64748b; margin-bottom:1rem;">Choose a job to get a personalized 30-day learning plan:
-                </p>
+                <p style="color:#64748b; margin-bottom:1rem;">Choose a job to get a personalized 30-day learning plan:</p>
                 <select id="gapJobSelect" class="form-input" style="margin-bottom:1rem;">
                     <option value="">-- Select an Opportunity --</option>
                 </select>
-                <button onclick="runSkillGap()" class="btn btn-primary"
-                    style="width:100%; justify-content:center; padding:12px;">
+                <button onclick="runSkillGap()" class="btn btn-primary" style="width:100%; justify-content:center; padding:12px;">
                     <i class="fas fa-magic"></i> Generate Learning Plan
                 </button>
                 <div id="gapResult" class="hidden" style="margin-top:1.5rem;"></div>
@@ -463,7 +753,6 @@
             overlay.classList.remove('open');
             document.body.style.overflow = '';
         }
-        // Close sidebar on nav item click (mobile UX)
         document.querySelectorAll('.nav-item').forEach(item => {
             item.addEventListener('click', () => {
                 if (window.innerWidth <= 768) closeSidebar();

@@ -1,15 +1,30 @@
-import os
 import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import ALLOWED_ORIGINS
 from app.database import init_db_pool, close_db_pool
 from app.init_db import auto_init_database
-from app.routers import auth, internships, applications, profile, skills, ai, admin
+from app.routers import (
+    auth,
+    internships,
+    applications,
+    profile,
+    skills,
+    ai,
+    admin,
+    academic_years,
+    exam,
+    resume,
+    assessments,
+    training,
+    visits,
+    companies,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -17,42 +32,50 @@ logging.basicConfig(
 )
 logger = logging.getLogger("placement-tracker.main")
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting up Smart Placement Tracker (Python FastAPI Backend)...")
+    logger.info("Starting up Smart Placement Tracker (Enterprise College Edition)...")
     try:
         init_db_pool()
         auto_init_database()
     except Exception as e:
         logger.error("Database connection could not be initialized on startup: %s", e)
-        logger.warning("Application will run in setup mode. Please configure your .env file with Supabase credentials.")
+        logger.warning("Application will run in setup mode. Please configure your .env file with PostgreSQL credentials.")
     yield
     logger.info("Shutting down Smart Placement Tracker...")
     close_db_pool()
 
+
 app = FastAPI(
     title="Smart Placement Tracker API",
-    version="2.0.0",
-    description="Python FastAPI enterprise backend for the Smart Student Placement Manager",
+    version="3.0.0",
+    description="Enterprise College-Wide Placement, Exam Section, Training & CRM Platform",
     lifespan=lifespan
 )
 
-# CORS Middleware (Fully permissive for dev, localhost & production)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Include API Routers
+# Core & Upgraded Routers
 app.include_router(auth.router)
+app.include_router(academic_years.router)
+app.include_router(exam.router)
+app.include_router(profile.router)
+app.include_router(resume.router)
 app.include_router(internships.router)
 app.include_router(applications.router)
-app.include_router(profile.router)
 app.include_router(skills.router)
 app.include_router(ai.router)
+app.include_router(assessments.router)
+app.include_router(training.router)
+app.include_router(visits.router)
+app.include_router(companies.router)
 app.include_router(admin.router)
 
 # Locate public directory
@@ -68,7 +91,6 @@ if public_dir.exists():
     if js_dir.exists():
         app.mount("/js", StaticFiles(directory=str(js_dir)), name="js")
 
-    # Static HTML routes
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(str(public_dir / "index.html"))
@@ -88,6 +110,10 @@ if public_dir.exists():
     @app.get("/admin.html", include_in_schema=False)
     def admin_page():
         return FileResponse(str(public_dir / "admin.html"))
+
+    @app.get("/exam.html", include_in_schema=False)
+    def exam_page():
+        return FileResponse(str(public_dir / "exam.html"))
 
     @app.get("/reset-password.html", include_in_schema=False)
     def reset_password_page():

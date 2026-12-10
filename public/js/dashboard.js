@@ -1,51 +1,59 @@
 ﻿// ==========================================
-// PLACEMENT TRACKER DASHBOARD CONTROLLER - NEXT LEVEL
+// PLACEMENT TRACKER STUDENT DASHBOARD CONTROLLER
 // ==========================================
 
-// --- GLOBAL STATE ---
 let currentUser = JSON.parse(localStorage.getItem('user')) || {};
 const token = localStorage.getItem('token');
 let allOpportunities = [];
 let myAppliedIds = new Set();
 let bookmarkedIds = new Set(JSON.parse(localStorage.getItem('bookmarks') || '[]'));
 let currentJobType = 'All';
+let currentQuizSessionId = null;
 let currentQuizData = null;
 let currentQuizSkill = null;
 let quizTimerInterval = null;
 let searchTimeout = null;
+let branchesCatalog = [];
+let skillsCatalog = [];
+let resumeState = {
+    headline: '',
+    career_objective: '',
+    phone: '',
+    linkedin_url: '',
+    github_url: '',
+    portfolio_url: '',
+    projects: [],
+    experience: [],
+    certifications: [],
+    achievements: [],
+    skills: [],
+    verified_skills: [],
+    academics: {},
+    selected_template: 'ats-classic'
+};
 
-// Auth guard
 if (!currentUser || !token) { window.location.href = 'index.html'; }
 
-// ==========================================
-// INITIALIZATION
-// ==========================================
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     initUI();
-    loadProfile();        // always fetch latest profile+skills from server on every load
-    loadJobs();           // loads from cache instantly, then refreshes in background
-    loadDashboardStats();
     initDarkMode();
     initKeyboardShortcuts();
     updateBookmarkBadge();
+    await Promise.all([loadBranchesCatalog(), loadSkillsCatalog()]);
+    await loadProfile();
+    loadJobs();
+    loadDashboardStats();
 });
 
 function initUI() {
     const name = currentUser.full_name || currentUser.name || 'Student';
     document.getElementById('userName').innerText = name;
     document.getElementById('avatar').innerText = name.charAt(0).toUpperCase();
-    document.getElementById('profileName').innerText = name;
-    document.getElementById('profileEmail').innerText = currentUser.email || '';
-    document.getElementById('profileInitials').innerText = name.charAt(0).toUpperCase();
 }
 
-// ==========================================
-// TOAST NOTIFICATION SYSTEM
-// ==========================================
 function showToast(message, type = 'info', duration = 4000) {
     const container = document.getElementById('toastContainer');
     const toast = document.createElement('div');
-
     const colors = {
         success: { bg: '#ecfdf5', border: '#6ee7b7', color: '#065f46', icon: 'fa-check-circle' },
         error: { bg: '#fef2f2', border: '#fca5a5', color: '#991b1b', icon: 'fa-exclamation-circle' },
@@ -53,7 +61,6 @@ function showToast(message, type = 'info', duration = 4000) {
         info: { bg: '#eff6ff', border: '#93c5fd', color: '#1e40af', icon: 'fa-info-circle' }
     };
     const c = colors[type] || colors.info;
-
     toast.style.cssText = `
         background:${c.bg}; border:1px solid ${c.border}; color:${c.color};
         padding:14px 18px; border-radius:12px; font-size:0.88rem; font-weight:500;
@@ -63,19 +70,14 @@ function showToast(message, type = 'info', duration = 4000) {
     `;
     toast.innerHTML = `<i class="fas ${c.icon}" style="font-size:1rem;"></i><span style="flex:1;">${escapeHtml(message)}</span><button onclick="this.parentElement.remove()" style="background:none;border:none;cursor:pointer;color:${c.color};padding:0;font-size:1.1rem;line-height:1;opacity:0.6;">×</button>`;
     container.appendChild(toast);
-
     setTimeout(() => {
         toast.style.animation = 'slideOut 0.3s ease forwards';
         setTimeout(() => toast.remove(), 300);
     }, duration);
 }
 
-// ==========================================
-// DARK MODE
-// ==========================================
 function initDarkMode() {
-    const saved = localStorage.getItem('darkMode') === 'true';
-    if (saved) applyDarkMode(true);
+    if (localStorage.getItem('darkMode') === 'true') applyDarkMode(true);
 }
 
 function toggleDarkMode() {
@@ -88,18 +90,16 @@ function applyDarkMode(dark) {
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     const icon = document.getElementById('darkModeIcon');
     const label = document.getElementById('darkModeLabel');
-    if (icon) { icon.className = dark ? 'fas fa-sun' : 'fas fa-moon'; }
-    if (label) { label.innerText = dark ? 'Light Mode' : 'Dark Mode'; }
+    if (icon) icon.className = dark ? 'fas fa-sun' : 'fas fa-moon';
+    if (label) label.innerText = dark ? 'Light' : 'Dark';
 }
 
-// ==========================================
-// KEYBOARD SHORTCUTS
-// ==========================================
 function initKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
-        // ESC: close any open modal
-        if (e.key === 'Escape') { closeModal(); document.getElementById('skillGapModal')?.classList.add('hidden'); }
-        // '/': focus search bar
+        if (e.key === 'Escape') {
+            closeModal();
+            document.getElementById('skillGapModal')?.classList.add('hidden');
+        }
         if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
             e.preventDefault();
             switchTab('jobs');
@@ -108,22 +108,21 @@ function initKeyboardShortcuts() {
     });
 }
 
-// ==========================================
-// TAB NAVIGATION
-// ==========================================
 function switchTab(tabName) {
-    const tabs = ['jobs', 'bookmarks', 'applications', 'profile'];
+    const tabs = ['jobs', 'bookmarks', 'applications', 'profile', 'resume', 'training', 'visits'];
     tabs.forEach(t => {
         document.getElementById(`tab-${t}`)?.classList.add('hidden');
         document.getElementById(`nav-${t}`)?.classList.remove('active');
     });
-
     document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
     document.getElementById(`nav-${tabName}`)?.classList.add('active');
 
     if (tabName === 'applications') { loadApplications(); loadDashboardStats(); }
     if (tabName === 'profile') { loadProfile(); }
+    if (tabName === 'resume') { loadResumeBuilder(); }
     if (tabName === 'bookmarks') { renderBookmarks(); }
+    if (tabName === 'training') { loadTrainingAndAssessments(); }
+    if (tabName === 'visits') { loadStudentVisits(); }
 }
 
 function logout() {
@@ -132,20 +131,37 @@ function logout() {
     window.location.href = 'index.html';
 }
 
-// ==========================================
-// ANIMATED COUNTERS
-// ==========================================
-function animateCounter(el, target, duration = 800) {
+function animateCounter(el, target, duration = 600) {
     if (!el) return;
-    const start = parseInt(el.innerText) || 0;
-    const range = target - start;
-    const step = duration / 60;
-    let current = start;
-    const timer = setInterval(() => {
-        current += Math.ceil(range / (duration / step));
-        if (current >= target) { current = target; clearInterval(timer); }
-        el.innerText = current;
-    }, step);
+    el.innerText = target;
+}
+
+// ==========================================
+// CATALOGS
+// ==========================================
+async function loadBranchesCatalog() {
+    try {
+        const res = await fetch(`${API_BASE_URL}/branches`);
+        const json = await safeJson(res);
+        branchesCatalog = Array.isArray(json.data) ? json.data : [];
+        const sel = document.getElementById('profBranch');
+        if (sel) {
+            sel.innerHTML = '<option value="">-- Select Branch --</option>' +
+                branchesCatalog.map(b => `<option value="${b.id}">${escapeHtml(b.code)} – ${escapeHtml(b.name)}</option>`).join('');
+        }
+    } catch (_) {}
+}
+
+async function loadSkillsCatalog() {
+    try {
+        const res = await authenticatedFetch('/skills/catalog');
+        const json = await safeJson(res);
+        skillsCatalog = Array.isArray(json.data) ? json.data : [];
+        const dl = document.getElementById('skillsCatalogList');
+        if (dl) {
+            dl.innerHTML = skillsCatalog.map(s => `<option value="${escapeHtml(s)}">`).join('');
+        }
+    } catch (_) {}
 }
 
 // ==========================================
@@ -156,38 +172,32 @@ async function loadJobs() {
     list.innerHTML = `<div class="loading-state"><i class="fas fa-circle-notch fa-spin" style="font-size:2.5rem; color:var(--primary);"></i><p>Fetching opportunities...</p></div>`;
 
     try {
-        // Fetch applications and jobs in parallel
         const [appsRes, jobsRes] = await Promise.all([
-            authenticatedFetch(`/applications/my`),
-            authenticatedFetch(`/internships`)
+            authenticatedFetch('/applications/my'),
+            authenticatedFetch('/internships')
         ]);
-
         const appsData = await safeJson(appsRes, []);
         const jobsData = await safeJson(jobsRes, []);
 
         const myApps = Array.isArray(appsData) ? appsData : (appsData.data || []);
         allOpportunities = Array.isArray(jobsData) ? jobsData : (jobsData.data || []);
 
-        // Build applied set
         myAppliedIds = new Set();
         myApps.forEach(app => {
             const id = app.internship_id || app.job_id || app.company_id;
             if (id) myAppliedIds.add(String(id));
         });
 
-        // Update app badge
         const badge = document.getElementById('appBadge');
-        if (badge && myApps.length > 0) {
-            badge.innerText = myApps.length;
-            badge.style.display = 'inline-flex';
+        if (badge) {
+            if (myApps.length > 0) {
+                badge.innerText = myApps.length;
+                badge.style.display = 'inline-flex';
+            } else {
+                badge.style.display = 'none';
+            }
         }
 
-        if (allOpportunities.length === 0) {
-            list.innerHTML = `<div class="empty-state"><i class="fas fa-briefcase" style="font-size:4rem; color:#e2e8f0;"></i><p>No active opportunities found yet.</p></div>`;
-            return;
-        }
-
-        // Populate skill gap modal job select
         const sel = document.getElementById('gapJobSelect');
         if (sel) {
             sel.innerHTML = '<option value="">-- Select an Opportunity --</option>' +
@@ -195,26 +205,19 @@ async function loadJobs() {
         }
 
         applyFilters();
-
     } catch (err) {
         console.error('Load Jobs Error:', err);
-        list.innerHTML = `<div class="empty-state" style="color:#ef4444;"><i class="fas fa-wifi" style="font-size:3rem;"></i><p>Failed to load. Check your connection.</p></div>`;
+        list.innerHTML = `<div class="empty-state" style="color:#ef4444;"><i class="fas fa-wifi" style="font-size:3rem;"></i><p>Failed to load opportunities.</p></div>`;
     }
 }
 
 function setJobType(type) {
     currentJobType = type;
-    const btnA = document.getElementById('btnAll');
-    const btnI = document.getElementById('btnInternship');
-    const btnJ = document.getElementById('btnJob');
-    if (btnA) { btnA.className = type === 'All' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle'; }
-    if (btnI) { btnI.className = type === 'Internship' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle'; }
-    if (btnJ) { btnJ.className = type === 'Job' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle'; }
+    document.getElementById('btnAll').className = type === 'All' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle';
+    document.getElementById('btnInternship').className = type === 'Internship' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle';
+    document.getElementById('btnJob').className = type === 'Job' ? 'toggle-btn active-toggle' : 'toggle-btn inactive-toggle';
     applyFilters();
 }
-
-// Keeps old function name working
-function filterOpportunities(type) { setJobType(type); }
 
 let _searchTerm = '';
 function debounceSearch() {
@@ -231,18 +234,16 @@ function applyFilters() {
     const skillCoverageFilter = document.getElementById('skillCoverageFilter')?.value || 'all';
     const verifiedSkills = (currentUser.verified_skills || []).map(s => s.toLowerCase());
 
-    // Normalize type: treat null/undefined/empty as 'Internship'; treat 'Full-time' as 'Job'
     const normalizeType = t => {
         if (!t) return 'Internship';
-        if (t.toLowerCase().includes('full')) return 'Job';
-        if (t.toLowerCase().includes('job')) return 'Job';
+        if (t.toLowerCase().includes('full') || t.toLowerCase().includes('job')) return 'Job';
         return 'Internship';
     };
+
     let filtered = currentJobType === 'All'
         ? [...allOpportunities]
         : allOpportunities.filter(job => normalizeType(job.type) === currentJobType);
 
-    // Search filter
     if (_searchTerm) {
         filtered = filtered.filter(job =>
             (job.company_name || '').toLowerCase().includes(_searchTerm) ||
@@ -251,11 +252,13 @@ function applyFilters() {
         );
     }
 
-    // Mode filter
-    if (mode !== 'all') { filtered = filtered.filter(job => (job.mode || '').toLowerCase() === mode.toLowerCase()); }
+    if (mode !== 'all') {
+        filtered = filtered.filter(job => (job.mode || '').toLowerCase() === mode.toLowerCase());
+    }
 
-    // Match/saved filter
-    if (matchFilter === 'match') {
+    if (matchFilter === 'eligible') {
+        filtered = filtered.filter(job => !job.eligibility || job.eligibility.eligible);
+    } else if (matchFilter === 'match') {
         filtered = filtered.filter(job =>
             (job.required_skills || []).some(s => verifiedSkills.includes(s.toLowerCase()))
         );
@@ -263,16 +266,11 @@ function applyFilters() {
         filtered = filtered.filter(job => bookmarkedIds.has(String(job.id)));
     }
 
-    // Skill coverage filter: show fully covered vs missing-skill opportunities
     if (skillCoverageFilter !== 'all') {
         filtered = filtered.filter(job => {
-            const requiredSkills = Array.isArray(job.required_skills) ? job.required_skills : [];
-            const matchInfo = job.matchInfo || {
-                missingSkills: requiredSkills.filter(s => !verifiedSkills.includes(String(s).toLowerCase()))
-            };
-
-            if (skillCoverageFilter === 'verified') return (matchInfo.missingSkills || []).length === 0;
-            if (skillCoverageFilter === 'unverified') return (matchInfo.missingSkills || []).length > 0;
+            const missing = job.matchInfo?.missingSkills || [];
+            if (skillCoverageFilter === 'verified') return missing.length === 0;
+            if (skillCoverageFilter === 'unverified') return missing.length > 0;
             return true;
         });
     }
@@ -290,104 +288,57 @@ function renderJobCards(jobs, container, showBookmark = false) {
         return;
     }
 
-    const verifiedSkills = (currentUser.verified_skills || []).map(s => s.toLowerCase());
     const today = new Date();
-
     container.innerHTML = jobs.map(job => {
-        // Use matchInfo from backend if available, otherwise calculate on frontend
-        let matchInfo = job.matchInfo;
-        if (!matchInfo) {
-            // Fallback: calculate match on frontend
-            const matches = (job.required_skills || []).filter(s => verifiedSkills.includes(s.toLowerCase()));
-            const matchPct = job.required_skills?.length > 0 ? Math.round((matches.length / job.required_skills.length) * 100) : 0;
-            matchInfo = {
-                matchPercentage: matchPct,
-                matchedSkills: matches,
-                missingSkills: (job.required_skills || []).filter(s => !matches.includes(s)),
-                isPerfectMatch: matchPct === 100,
-                isGoodMatch: matchPct >= 70,
-                isPartialMatch: matchPct >= 40 && matchPct < 70,
-                isPoorMatch: matchPct < 40
-            };
-        }
-
-        const isSmartMatch = matchInfo.matchPercentage > 0;
+        const matchInfo = job.matchInfo || { matchPercentage: 0, matchedSkills: [], missingSkills: [], totalRequired: 0 };
+        const elig = job.eligibility || { eligible: true, reasons: [] };
+        const exp = job.expectationMatch || { highlights: [] };
         const isApplied = myAppliedIds.has(String(job.id));
         const isBookmarked = bookmarkedIds.has(String(job.id));
-        const matchPct = matchInfo.matchPercentage;
+        const matchPct = matchInfo.matchPercentage || 0;
 
-        // Deadline
         let deadlineBadge = '';
         if (job.deadline) {
             const dl = new Date(job.deadline);
             const daysLeft = Math.ceil((dl - today) / (1000 * 60 * 60 * 24));
-            if (daysLeft <= 3 && daysLeft >= 0) {
+            if (daysLeft < 0) {
+                deadlineBadge = `<span style="background:#f1f5f9;color:#64748b;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;">Closed</span>`;
+            } else if (daysLeft <= 3) {
                 deadlineBadge = `<span style="background:#fee2e2;color:#dc2626;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;"><i class="fas fa-fire"></i> ${daysLeft}d left</span>`;
-            } else if (daysLeft > 3 && daysLeft <= 7) {
+            } else if (daysLeft <= 7) {
                 deadlineBadge = `<span style="background:#fffbeb;color:#b45309;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;"><i class="fas fa-clock"></i> ${daysLeft}d left</span>`;
             }
         }
 
-        // Enhanced match badge with color coding
-        let matchBadgeColor = '#64748b'; // Default gray
-        let matchBadgeBg = '#f1f5f9';
-        let matchIcon = 'fa-circle';
-
-        if (matchInfo.isPerfectMatch) {
-            matchBadgeColor = '#16a34a';
-            matchBadgeBg = '#f0fdf4';
-            matchIcon = 'fa-check-circle';
-        } else if (matchInfo.isGoodMatch) {
-            matchBadgeColor = '#22c55e';
-            matchBadgeBg = '#f0fdf4';
-            matchIcon = 'fa-star';
-        } else if (matchInfo.isPartialMatch) {
-            matchBadgeColor = '#f59e0b';
-            matchBadgeBg = '#fffbeb';
-            matchIcon = 'fa-bolt';
-        } else if (matchInfo.isPoorMatch) {
-            matchBadgeColor = '#ef4444';
-            matchBadgeBg = '#fef2f2';
-            matchIcon = 'fa-exclamation-circle';
-        }
-
-        const borderColor = isSmartMatch ? matchBadgeColor : '#e2e8f0';
-        const borderWidth = isSmartMatch ? '2px' : '1px';
+        const eligBadge = elig.eligible
+            ? `<span class="elig-pill elig-ok"><i class="fas fa-check-circle"></i> Eligible</span>`
+            : `<span class="elig-pill elig-no" title="${escapeHtml((elig.reasons || []).join(' | '))}"><i class="fas fa-ban"></i> Not Eligible</span>`;
 
         const matchBadge = matchPct > 0
-            ? `<div class="match-badge" style="background:${matchBadgeBg};color:${matchBadgeColor};border:1px solid ${matchBadgeColor};padding:4px 12px;border-radius:20px;font-size:0.85rem;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
-                <i class="fas ${matchIcon}"></i> ${matchPct}% Match
-                ${matchInfo.matchedCount > 0 ? `<span style="font-size:0.75rem;opacity:0.8;">(${matchInfo.matchedCount}/${matchInfo.totalRequired})</span>` : ''}
-               </div>`
-            : `<div style="height:26px;"></div>`;
-
-        // Show matched and missing skills
-        const skillChips = (job.required_skills || []).map(s => {
-            const isOwned = matchInfo.matchedSkills && matchInfo.matchedSkills.some(ms => ms.toLowerCase() === s.toLowerCase());
-            return `<span class="skill-chip ${isOwned ? 'skill-chip-owned' : ''}" title="${isOwned ? 'You have this skill' : 'Missing skill'}">${escapeHtml(s)} ${isOwned ? '<i class="fas fa-check" style="margin-left:4px;color:#16a34a;"></i>' : ''}</span>`;
-        }).join('');
-
-        // Show match details if available
-        const matchDetails = matchInfo.matchedSkills && matchInfo.matchedSkills.length > 0
-            ? `<div style="margin-top:8px;padding:8px;background:#f8fafc;border-radius:8px;font-size:0.8rem;">
-                <div style="color:#16a34a;font-weight:600;margin-bottom:4px;">
-                    <i class="fas fa-check-circle"></i> Matched: ${matchInfo.matchedSkills.map(s => escapeHtml(s)).join(', ')}
-                </div>
-                ${matchInfo.missingSkills && matchInfo.missingSkills.length > 0
-                ? `<div style="color:#ef4444;font-weight:600;">
-                        <i class="fas fa-times-circle"></i> Missing: ${matchInfo.missingSkills.map(s => escapeHtml(s)).join(', ')}
-                    </div>`
-                : '<div style="color:#16a34a;font-weight:600;"><i class="fas fa-trophy"></i> Perfect Match! You have all required skills.</div>'
-            }
-            </div>`
+            ? `<span class="tag" style="margin:0;">${matchPct}% Skill Match</span>`
             : '';
 
-        const isDirectApply = job.apply_enabled !== false;
-        const applyBtn = !isDirectApply
-            ? `<button class="btn" disabled style="background:#e2e8f0;color:#64748b;cursor:not-allowed;"><i class="fas fa-eye"></i> Listed Record</button>`
-            : (isApplied
-                ? `<button class="btn applied-btn" disabled><i class="fas fa-check-circle"></i> Applied</button>`
-                : `<button class="btn btn-primary apply-btn" onclick="applyJob('${job.id}')">Apply Now <i class="fas fa-arrow-right"></i></button>`);
+        const expPills = (exp.highlights || []).map(h => `<span class="tag" style="background:#eff6ff;color:#1e40af;border-color:#bfdbfe;">★ ${escapeHtml(h)}</span>`).join('');
+
+        const skillChips = (job.required_skills || []).map(s => {
+            const isOwned = (matchInfo.matchedSkills || []).some(ms => ms.toLowerCase() === s.toLowerCase());
+            return `<span class="skill-chip ${isOwned ? 'skill-chip-owned' : ''}">${escapeHtml(s)} ${isOwned ? '<i class="fas fa-check" style="margin-left:3px;"></i>' : ''}</span>`;
+        }).join('');
+
+        const blockReasonHtml = !elig.eligible && elig.reasons?.length
+            ? `<div style="margin-top:8px;padding:8px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;font-size:0.76rem;color:#991b1b;">
+                <strong>Blocked:</strong> ${escapeHtml(elig.reasons[0])}${elig.reasons.length > 1 ? ` (+${elig.reasons.length - 1} more)` : ''}
+               </div>`
+            : '';
+
+        let applyBtn = '';
+        if (isApplied) {
+            applyBtn = `<button class="btn applied-btn" disabled><i class="fas fa-check-circle"></i> Applied</button>`;
+        } else if (!elig.eligible) {
+            applyBtn = `<button class="btn" disabled style="background:#e2e8f0;color:#64748b;cursor:not-allowed;width:100%;justify-content:center;margin-top:auto;"><i class="fas fa-lock"></i> Ineligible</button>`;
+        } else {
+            applyBtn = `<button class="btn btn-primary apply-btn" onclick="applyJob('${job.id}')">Apply Now <i class="fas fa-arrow-right"></i></button>`;
+        }
 
         const bookmarkIcon = showBookmark
             ? `<button class="bookmark-btn ${isBookmarked ? 'bookmarked' : ''}" onclick="toggleBookmark('${job.id}', event)" title="${isBookmarked ? 'Remove bookmark' : 'Save job'}">
@@ -396,9 +347,12 @@ function renderJobCards(jobs, container, showBookmark = false) {
             : '';
 
         return `
-            <div class="job-card" style="border:${borderWidth} solid ${borderColor}; ${isSmartMatch ? 'box-shadow:0 4px 16px rgba(245,158,11,0.15);' : ''}">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px;">
-                    ${matchBadge}
+            <div class="job-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        ${eligBadge}
+                        ${matchBadge}
+                    </div>
                     <div style="display:flex; gap:6px; align-items:center;">
                         ${deadlineBadge}
                         ${bookmarkIcon}
@@ -407,36 +361,34 @@ function renderJobCards(jobs, container, showBookmark = false) {
                 <div class="job-content">
                     <div class="job-role">${escapeHtml(job.role_title)}</div>
                     <div class="job-company"><i class="fas fa-building"></i> ${escapeHtml(job.company_name)}</div>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
-                        <span class="info-chip"><i class="fas fa-wallet"></i> ${escapeHtml(job.stipend || 'Unpaid')}</span>
-                        <span class="info-chip"><i class="fas fa-clock"></i> ${escapeHtml(job.duration || 'Flexible')}</span>
-                        <span class="info-chip"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(job.mode || 'Remote')}</span>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                        <span class="info-chip"><i class="fas fa-wallet"></i> ${escapeHtml(job.stipend || (job.package_lpa ? job.package_lpa + ' LPA' : 'N/A'))}</span>
+                        <span class="info-chip"><i class="fas fa-clock"></i> ${escapeHtml(job.duration || 'Full-time')}</span>
+                        <span class="info-chip"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(job.mode || 'On-site')}</span>
+                        <span class="info-chip"><i class="fas fa-percent"></i> >= ${job.min_aggregate_pct ?? 60}%</span>
                     </div>
-                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">${skillChips || '<span style="color:#94a3b8;font-size:0.8rem;">No skills listed</span>'}</div>
-                    ${matchDetails}
+                    ${expPills ? `<div style="margin-bottom:8px;">${expPills}</div>` : ''}
+                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">${skillChips || '<span style="color:#94a3b8;font-size:0.8rem;">No skills listed</span>'}</div>
+                    ${blockReasonHtml}
                 </div>
                 ${applyBtn}
             </div>`;
     }).join('');
 }
 
-// Apply for a job
 async function applyJob(jobId) {
-    if (!confirm('Are you sure you want to apply for this position?')) return;
-
+    if (!confirm('Submit your application (your current verified marks & resume snapshot will be attached)?')) return;
     try {
-        const res = await authenticatedFetch(`/applications`, {
+        const res = await authenticatedFetch('/applications', {
             method: 'POST',
             body: JSON.stringify({ company_id: jobId })
         });
         const data = await safeJson(res);
-
         if (res.ok) {
             showToast('Application submitted successfully!', 'success');
-            loadJobs();
-            loadDashboardStats();
+            await Promise.all([loadJobs(), loadDashboardStats(), loadProfile()]);
         } else {
-            showToast(getErrorMessage(data, 'Could not apply.'), 'warning');
+            showToast(getErrorMessage(data, 'Could not apply.'), 'warning', 6000);
         }
     } catch (err) {
         showToast('Network error. Please try again.', 'error');
@@ -444,7 +396,7 @@ async function applyJob(jobId) {
 }
 
 // ==========================================
-// BOOKMARK SYSTEM
+// BOOKMARKS
 // ==========================================
 function toggleBookmark(jobId, event) {
     event.stopPropagation();
@@ -454,11 +406,11 @@ function toggleBookmark(jobId, event) {
         showToast('Job removed from saved.', 'info');
     } else {
         bookmarkedIds.add(id);
-        showToast('Job saved! View it in Saved Jobs.', 'success');
+        showToast('Job saved!', 'success');
     }
     localStorage.setItem('bookmarks', JSON.stringify([...bookmarkedIds]));
     updateBookmarkBadge();
-    applyFilters(); // re-render to update bookmark icon
+    applyFilters();
 }
 
 function updateBookmarkBadge() {
@@ -473,21 +425,18 @@ function updateBookmarkBadge() {
 }
 
 function clearBookmarks() {
-    if (bookmarkedIds.size === 0) { showToast('No saved jobs to clear.', 'info'); return; }
-    if (!confirm('Clear all saved jobs?')) return;
     bookmarkedIds.clear();
     localStorage.setItem('bookmarks', '[]');
     updateBookmarkBadge();
     renderBookmarks();
-    showToast('All saved jobs cleared.', 'info');
 }
 
 function renderBookmarks() {
     const container = document.getElementById('bookmarksList');
     if (!container) return;
     const saved = allOpportunities.filter(j => bookmarkedIds.has(String(j.id)));
-    if (saved.length === 0) {
-        container.innerHTML = `<div class="empty-state"><i class="fas fa-bookmark" style="font-size:3rem; color:#cbd5e1;"></i><p>No saved jobs yet.<br>Click the bookmark icon on any job card.</p></div>`;
+    if (!saved.length) {
+        container.innerHTML = `<div class="empty-state"><i class="fas fa-bookmark" style="font-size:3rem; color:#cbd5e1;"></i><p>No saved jobs yet.</p></div>`;
         return;
     }
     renderJobCards(saved, container, false);
@@ -498,39 +447,39 @@ function renderBookmarks() {
 // ==========================================
 async function loadApplications() {
     const tbody = document.getElementById('applicationsList');
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;color:#64748b;"><i class="fas fa-circle-notch fa-spin"></i> Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:2rem;">Loading...</td></tr>';
 
     try {
-        const res = await authenticatedFetch(`/applications/my`);
+        const res = await authenticatedFetch('/applications/my');
         const responseData = await safeJson(res, []);
         const apps = Array.isArray(responseData) ? responseData : (responseData.data || []);
 
-        if (apps.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:3rem;color:#94a3b8;"><i class="fas fa-file-alt" style="font-size:3rem;display:block;margin-bottom:1rem;"></i>No applications yet. Go find opportunities!</td></tr>';
+        if (!apps.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:3rem;color:#94a3b8;">No applications yet.</td></tr>';
             return;
         }
 
         tbody.innerHTML = apps.map(app => {
-            const statusInfo = getStatusInfo(app.status);
+            const st = getStatusInfo(app.status);
+            const canWithdraw = app.status === 'Applied';
             return `
                 <tr class="app-row">
-                    <td style="padding:14px 16px;font-weight:600;">${escapeHtml(app.company_name)}</td>
-                    <td style="padding:14px 16px;color:#475569;">${escapeHtml(app.role || app.role_title || '—')}</td>
-                    <td style="padding:14px 16px;">
-                        <span class="status-badge" style="background:${statusInfo.bg};color:${statusInfo.color};border:1px solid ${statusInfo.border};">
-                            <i class="fas ${statusInfo.icon}"></i> ${escapeHtml(app.status)}
+                    <td style="font-weight:600;">${escapeHtml(app.company_name)}</td>
+                    <td>${escapeHtml(app.role || '—')}</td>
+                    <td>
+                        <span class="status-badge" style="background:${st.bg};color:${st.color};border:1px solid ${st.border};">
+                            <i class="fas ${st.icon}"></i> ${escapeHtml(app.status)}
                         </span>
                     </td>
-                    <td style="padding:14px 16px;color:#64748b;font-size:0.85rem;">
-                        ${app.admin_reason
-                    ? `<span><i class="fas fa-comment-alt" style="color:#94a3b8;margin-right:5px;font-size:0.8rem;"></i>${escapeHtml(app.admin_reason)}</span>`
-                    : '<span style="color:#d1d5db;">—</span>'}
+                    <td style="font-size:0.82rem;color:#64748b;">
+                        ${app.is_admin_override ? `<span class="tag" style="background:#fef3c7;color:#92400e;">Admin Override: ${escapeHtml(app.override_reason)}</span>` : ''}
+                        ${app.admin_reason ? `<div>${escapeHtml(app.admin_reason)}</div>` : (!app.is_admin_override ? '—' : '')}
                     </td>
-                    <td style="padding:14px 16px;color:#64748b;font-size:0.9rem;">${new Date(app.applied_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
-                    <td style="padding:14px 16px;">
-                        <button onclick="withdrawApp('${app.id}')" class="btn-icon-danger" title="Withdraw Application">
-                            <i class="fas fa-trash-alt"></i>
-                        </button>
+                    <td style="font-size:0.85rem;color:#64748b;">${app.applied_at ? new Date(app.applied_at).toLocaleDateString('en-IN') : '—'}</td>
+                    <td>
+                        ${canWithdraw
+                            ? `<button onclick="withdrawApp('${app.id}')" class="btn-icon-danger" title="Withdraw Application"><i class="fas fa-trash-alt"></i></button>`
+                            : `<span style="color:#94a3b8;font-size:0.78rem;" title="Locked once processed">Locked</span>`}
                     </td>
                 </tr>`;
         }).join('');
@@ -543,26 +492,24 @@ function getStatusInfo(status) {
     const s = (status || '').toLowerCase();
     if (s === 'shortlisted') return { bg: '#ecfdf5', color: '#065f46', border: '#6ee7b7', icon: 'fa-star' };
     if (s === 'offered') return { bg: '#f0fdf4', color: '#16a34a', border: '#86efac', icon: 'fa-handshake' };
-    if (s === 'rejected') return { bg: '#fef2f2', color: '#dc2626', border: '#fca5a5', icon: 'fa-times-circle' };
+    if (s.includes('rejected') || s.includes('revoked')) return { bg: '#fef2f2', color: '#dc2626', border: '#fca5a5', icon: 'fa-times-circle' };
     return { bg: '#eff6ff', color: '#1e40af', border: '#93c5fd', icon: 'fa-paper-plane' };
 }
 
-function getStatusColor(status) { return getStatusInfo(status).bg; }
-
 async function withdrawApp(appId) {
-    if (!confirm('Withdraw this application? This cannot be undone.')) return;
+    if (!confirm('Withdraw this application?')) return;
     try {
-        const res = await authenticatedFetch(`/applications/${appId}`, {
-            method: 'DELETE'
-        });
+        const res = await authenticatedFetch(`/applications/${appId}`, { method: 'DELETE' });
         if (res.ok || res.status === 204) {
             showToast('Application withdrawn.', 'info');
             loadApplications();
+            loadJobs();
             loadDashboardStats();
         } else {
-            showToast('Could not withdraw. Try again.', 'error');
+            const d = await safeJson(res);
+            showToast(getErrorMessage(d, 'Could not withdraw.'), 'error');
         }
-    } catch (err) {
+    } catch (_) {
         showToast('Network error.', 'error');
     }
 }
@@ -572,204 +519,479 @@ async function withdrawApp(appId) {
 // ==========================================
 async function loadDashboardStats() {
     try {
-        const res = await authenticatedFetch(`/stats/dashboard`);
+        const res = await authenticatedFetch('/stats/dashboard');
         if (!res.ok) return;
         const { data } = await safeJson(res);
-
         animateCounter(document.getElementById('statApplied'), data.total || 0);
         animateCounter(document.getElementById('statShortlisted'), data.shortlisted || 0);
         animateCounter(document.getElementById('statOffered'), data.offered || 0);
         animateCounter(document.getElementById('statVerified'), data.verifiedSkills || 0);
-
-        // Update profile score
         updateProfileScoreBar(data.profileScore || 0);
-    } catch (err) {
-        console.warn('Stats load failed:', err);
-    }
+
+        const banner = document.getElementById('jobsOfferBanner');
+        if (banner) {
+            if ((data.offered || 0) >= (data.maxOffers || 2)) {
+                banner.textContent = `Congratulations! You have reached the maximum ${data.maxOffers || 2}-offer cap for this academic year. New drive applications are disabled.`;
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+    } catch (_) {}
 }
 
 function updateProfileScoreBar(score) {
     const bar = document.getElementById('profileScoreBar');
     const label = document.getElementById('profileScoreLabel');
     const hint = document.getElementById('profileScoreHint');
-    if (bar) { bar.style.width = score + '%'; bar.style.background = score >= 70 ? '#22c55e' : score >= 40 ? '#f59e0b' : '#ef4444'; }
-    if (label) { label.innerText = score + '%'; }
+    if (bar) {
+        bar.style.width = score + '%';
+        bar.style.background = score >= 75 ? '#22c55e' : score >= 45 ? '#f59e0b' : '#ef4444';
+    }
+    if (label) label.innerText = score + '%';
     if (hint) {
-        if (score < 30) hint.innerText = 'Upload your resume to boost your profile score.';
-        else if (score < 60) hint.innerText = 'Verify more skills using AI to increase your score!';
-        else if (score < 90) hint.innerText = 'Great progress! Verify remaining skills for a perfect profile.';
-        else hint.innerText = 'Excellent! Your profile is highly competitive.';
+        if (score < 45) hint.innerText = 'Submit academic marks for Exam verification, sign consent, and build your ATS resume.';
+        else if (score < 75) hint.innerText = 'Verify skills via AI Quiz and complete your Resume Builder to reach 100%.';
+        else hint.innerText = 'Strong placement profile! Keep verifying key skills.';
     }
 }
 
 // ==========================================
-// PROFILE
+// PROFILE (Marks, Consent & Scorecard)
 // ==========================================
-const toArr = v => Array.isArray(v) ? v : (v ? String(v).split(',').map(s => s.trim()).filter(Boolean) : []);
+function toggleProfileDse() {
+    const isDse = document.getElementById('profIsDse').value === 'true';
+    document.getElementById('profTwelfthWrap').classList.toggle('hidden', isDse);
+    document.getElementById('profDiplomaWrap').classList.toggle('hidden', !isDse);
+}
 
 async function loadProfile() {
-    // Render immediately from cache so profile tab isn't blank on load
-    _renderProfileUI();
-
-    // Fetch latest from server in background
     try {
-        const res = await authenticatedFetch(`/profile/me`);
-        if (res.ok) {
-            const json = await safeJson(res);
-            const data = json.data || json;
-            // Deep merge — server is source of truth for skills
-            currentUser = {
-                ...currentUser,
-                ...data,
-                skills: toArr(data.skills || currentUser.skills),
-                verified_skills: toArr(data.verified_skills || currentUser.verified_skills)
-            };
-            localStorage.setItem('user', JSON.stringify(currentUser));
-            _renderProfileUI(); // re-render with fresh data
-            applyFilters();     // refresh job match badges
+        const res = await authenticatedFetch('/profile/me');
+        if (!res.ok) return;
+        const json = await safeJson(res);
+        const data = json.data || {};
+
+        currentUser = {
+            ...currentUser,
+            ...data,
+            skills: data.skills || [],
+            verified_skills: data.verified_skills || []
+        };
+        localStorage.setItem('user', JSON.stringify(currentUser));
+        initUI();
+
+        const yrPill = document.getElementById('activeYearPill');
+        if (yrPill && data.active_academic_year) yrPill.textContent = `AY ${data.active_academic_year}`;
+        const sub = document.getElementById('profileHeaderSub');
+        if (sub && data.active_academic_year) sub.textContent = `Active Academic Year: ${data.active_academic_year} | ${data.email}`;
+
+        const rec = data.academic_record || {};
+        document.getElementById('profFullName').value = data.full_name || '';
+        document.getElementById('profRollNo').value = rec.roll_number || '';
+        if (rec.branch_id) document.getElementById('profBranch').value = rec.branch_id;
+        document.getElementById('profStudyYear').value = rec.study_year || 4;
+        document.getElementById('profIsDse').value = rec.is_dse ? 'true' : 'false';
+        toggleProfileDse();
+        document.getElementById('profBatchYear').value = rec.batch_year || '';
+        document.getElementById('profTenth').value = rec.tenth_pct ?? '';
+        document.getElementById('profTwelfth').value = rec.twelfth_pct ?? '';
+        document.getElementById('profDiploma').value = rec.diploma_pct ?? '';
+        document.getElementById('profAggregate').value = rec.aggregate_pct ?? '';
+        document.getElementById('profCgpa').value = rec.cgpa ?? '';
+        document.getElementById('profAtkt').value = rec.active_atkt_count ?? '';
+
+        document.getElementById('profCareerPref').value = rec.career_preference || 'Placement';
+        document.getElementById('profEnglishGrad').value = rec.english_gradation || '';
+        document.getElementById('profExpCompanies').value = (rec.expected_companies || []).join(', ');
+        document.getElementById('profExpLocations').value = (rec.expected_locations || []).join(', ');
+        document.getElementById('profExpPackage').value = rec.expected_package_lpa ?? '';
+        document.getElementById('profConsentSigned').checked = !!rec.consent_signed;
+
+        // Lock academic fields if Exam Section verified & locked
+        const marksLocked = !!rec.marks_locked;
+        ['profRollNo', 'profBranch', 'profStudyYear', 'profIsDse', 'profBatchYear', 'profTenth', 'profTwelfth', 'profDiploma', 'profAggregate', 'profCgpa', 'profAtkt']
+            .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = marksLocked; });
+        const submitBtn = document.getElementById('btnSubmitVerification');
+        if (submitBtn) submitBtn.classList.toggle('hidden', marksLocked);
+
+        const verBanner = document.getElementById('examVerificationBanner');
+        const remBanner = document.getElementById('examRemarkBanner');
+        const vst = rec.verification_status || 'Pending';
+        if (verBanner) {
+            verBanner.className = `elig-pill ${vst === 'Verified' ? 'elig-ok' : 'elig-no'}`;
+            verBanner.innerHTML = vst === 'Verified' ? '<i class="fas fa-lock"></i> Exam-Verified & Locked' : `<i class="fas fa-clock"></i> ${escapeHtml(vst)}`;
         }
-    } catch (err) {
-        console.warn('Using cached profile data.');
+        if (remBanner) {
+            if (rec.exam_remark) {
+                remBanner.innerHTML = `<strong>Exam Section Remark:</strong> ${escapeHtml(rec.exam_remark)}`;
+                remBanner.classList.remove('hidden');
+            } else {
+                remBanner.classList.add('hidden');
+            }
+        }
+
+        // Lock consent & career track if active apps exist (Loophole 1.3)
+        const cLock = !!data.consent_locked;
+        document.getElementById('consentLockNotice')?.classList.toggle('hidden', !cLock);
+        ['profCareerPref', 'profConsentSigned', 'profEnglishGrad'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = cLock;
+        });
+
+        renderEligibilityScorecard(data.eligibility_scorecard);
+    } catch (e) {
+        console.warn('loadProfile error', e);
     }
 }
 
-function _renderProfileUI() {
-    const name = currentUser.full_name || currentUser.name || 'Student';
-    const nameEl = document.getElementById('profileName');
-    const emailEl = document.getElementById('profileEmail');
-    const initEl = document.getElementById('profileInitials');
-    const userEl = document.getElementById('userName');
-    const avatarEl = document.getElementById('avatar');
-    if (nameEl) nameEl.innerText = name;
-    if (emailEl) emailEl.innerText = currentUser.email || '';
-    if (initEl) initEl.innerText = name.charAt(0).toUpperCase();
-    if (userEl) userEl.innerText = name;
-    if (avatarEl) avatarEl.innerText = name.charAt(0).toUpperCase();
+function renderEligibilityScorecard(sc) {
+    const grid = document.getElementById('eligibilityScorecardGrid');
+    const overall = document.getElementById('scorecardOverallBadge');
+    if (!grid || !sc) return;
 
-    // College Verified badge — show only if admin has verified this student
-    const cvBadge = document.getElementById('collegeVerifiedBadge');
-    if (cvBadge) {
-        cvBadge.style.display = currentUser.college_verified ? 'inline-flex' : 'none';
+    if (overall) {
+        overall.className = `elig-pill ${sc.overall_ready ? 'elig-ok' : 'elig-no'}`;
+        overall.innerHTML = sc.overall_ready
+            ? '<i class="fas fa-check-circle"></i> Drive Ready'
+            : '<i class="fas fa-exclamation-circle"></i> Action Needed';
+    }
+    grid.innerHTML = (sc.gates || []).map(g => `
+        <div class="gate-card ${g.passed ? 'ok' : 'fail'}">
+            <i class="fas ${g.passed ? 'fa-check-circle' : 'fa-times-circle'}"></i>
+            <div>
+                <div style="font-weight:700;">${escapeHtml(g.label)}</div>
+                <div style="font-size:0.74rem;opacity:0.85;">${escapeHtml(g.detail)}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function saveProfile(submitForVerification = false) {
+    const isDse = document.getElementById('profIsDse').value === 'true';
+    const numOrNull = id => {
+        const el = document.getElementById(id);
+        return (!el || el.disabled || el.value === '') ? null : parseFloat(el.value);
+    };
+    const intOrNull = id => {
+        const el = document.getElementById(id);
+        return (!el || el.disabled || el.value === '') ? null : parseInt(el.value, 10);
+    };
+
+    const payload = {
+        full_name: document.getElementById('profFullName').value.trim(),
+        submit_for_verification: submitForVerification,
+        expected_companies: document.getElementById('profExpCompanies').value.split(',').map(s => s.trim()).filter(Boolean),
+        expected_locations: document.getElementById('profExpLocations').value.split(',').map(s => s.trim()).filter(Boolean),
+        expected_package_lpa: document.getElementById('profExpPackage').value !== '' ? parseFloat(document.getElementById('profExpPackage').value) : null,
+    };
+
+    if (!document.getElementById('profTenth').disabled) {
+        payload.roll_number = document.getElementById('profRollNo').value.trim();
+        payload.branch_id = document.getElementById('profBranch').value || null;
+        payload.study_year = parseInt(document.getElementById('profStudyYear').value, 10);
+        payload.is_dse = isDse;
+        payload.batch_year = intOrNull('profBatchYear');
+        payload.tenth_pct = numOrNull('profTenth');
+        payload.twelfth_pct = isDse ? null : numOrNull('profTwelfth');
+        payload.diploma_pct = isDse ? numOrNull('profDiploma') : null;
+        payload.aggregate_pct = numOrNull('profAggregate');
+        payload.cgpa = numOrNull('profCgpa');
+        payload.active_atkt_count = intOrNull('profAtkt');
     }
 
-    renderSkills(toArr(currentUser.skills), toArr(currentUser.verified_skills));
+    if (!document.getElementById('profConsentSigned').disabled) {
+        payload.career_preference = document.getElementById('profCareerPref').value;
+        payload.english_gradation = document.getElementById('profEnglishGrad').value || null;
+        payload.consent_signed = document.getElementById('profConsentSigned').checked;
+    }
+
+    try {
+        const res = await authenticatedFetch('/profile/me', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        const json = await safeJson(res);
+        if (res.ok) {
+            showToast(submitForVerification ? 'Marks submitted for Exam Section verification!' : 'Profile saved.', 'success');
+            await Promise.all([loadProfile(), loadJobs(), loadDashboardStats()]);
+        } else {
+            showToast(getErrorMessage(json, 'Failed to update profile.'), 'error', 5000);
+        }
+    } catch (e) {
+        showToast('Network error saving profile.', 'error');
+    }
+}
+
+// ==========================================
+// IN-PORTAL RESUME BUILDER
+// ==========================================
+async function loadResumeBuilder() {
+    try {
+        const res = await authenticatedFetch('/resume/me');
+        if (!res.ok) return;
+        const json = await safeJson(res);
+        const d = json.data || {};
+        const r = d.resume || {};
+
+        resumeState = {
+            headline: r.headline || '',
+            career_objective: r.career_objective || '',
+            phone: r.phone || '',
+            linkedin_url: r.linkedin_url || '',
+            github_url: r.github_url || '',
+            portfolio_url: r.portfolio_url || '',
+            projects: Array.isArray(r.projects) ? r.projects : [],
+            experience: Array.isArray(r.experience) ? r.experience : [],
+            certifications: Array.isArray(r.certifications) ? r.certifications : [],
+            achievements: Array.isArray(r.achievements) ? r.achievements : [],
+            skills: Array.isArray(d.self_reported_skills) ? d.self_reported_skills : [],
+            verified_skills: Array.isArray(d.verified_skills) ? d.verified_skills : [],
+            academics: d.academics || {},
+            selected_template: d.selected_template || 'ats-classic',
+            full_name: d.full_name || currentUser.full_name,
+            email: d.email || currentUser.email,
+        };
+
+        document.getElementById('resHeadline').value = resumeState.headline;
+        document.getElementById('resPhone').value = resumeState.phone;
+        document.getElementById('resLinkedin').value = resumeState.linkedin_url;
+        document.getElementById('resGithub').value = resumeState.github_url;
+        document.getElementById('resPortfolio').value = resumeState.portfolio_url;
+        document.getElementById('resObjective').value = resumeState.career_objective;
+        document.getElementById('resTemplate').value = resumeState.selected_template;
+
+        renderSkills(resumeState.skills, resumeState.verified_skills);
+        renderResumeLists();
+        renderLiveAtsPreview();
+    } catch (e) {
+        console.warn('loadResumeBuilder error', e);
+    }
 }
 
 function renderSkills(allSkills, verifiedSkills) {
     const container = document.getElementById('skills-container');
     if (!container) return;
     if (!Array.isArray(allSkills) || allSkills.length === 0) {
-        container.innerHTML = '';
+        container.innerHTML = '<p style="color:#94a3b8;font-size:0.84rem;">No skills added yet. Pick skills above and verify them with AI Quiz.</p>';
         return;
     }
     container.innerHTML = '';
     allSkills.forEach(skill => {
-        const verified = verifiedSkills.some(v => v.toLowerCase() === skill.toLowerCase());
+        const verified = (verifiedSkills || []).some(v => v.toLowerCase() === skill.toLowerCase());
         const pill = document.createElement('div');
         pill.className = verified ? 'skill-pill verified' : 'skill-pill';
         pill.innerHTML = verified
-            ? `${escapeHtml(skill)} <i class="fas fa-certificate" title="AI Verified"></i>`
-            : `${escapeHtml(skill)} <button onclick="startVerification('${escapeHtml(skill)}')" class="verify-btn">Verify</button>`;
+            ? `${escapeHtml(skill)} <i class="fas fa-certificate" title="Portal Verified"></i> <button type="button" onclick="removeSkillFromBuilder('${escapeHtml(skill)}')" style="background:none;border:none;cursor:pointer;color:inherit;opacity:0.65;">×</button>`
+            : `${escapeHtml(skill)} <button type="button" onclick="startVerification('${escapeHtml(skill)}')" class="verify-btn">Verify</button> <button type="button" onclick="removeSkillFromBuilder('${escapeHtml(skill)}')" style="background:none;border:none;cursor:pointer;color:inherit;opacity:0.65;">×</button>`;
         container.appendChild(pill);
     });
 }
 
-async function uploadResume() {
-    const fileInput = document.getElementById('resumeInput');
-    const file = fileInput.files[0];
-    if (!file) return;
-    if (file.type !== 'application/pdf') { showToast('Please upload a PDF file only.', 'warning'); return; }
-    if (file.size > 10 * 1024 * 1024) { showToast('File too large. Max 10MB.', 'warning'); return; }
-
-    const formData = new FormData();
-    formData.append('resume', file);
-
-    const uploadStatus = document.getElementById('uploadStatus');
-    uploadStatus.innerHTML = `<div style="color:var(--primary); font-weight:500;"><i class="fas fa-brain fa-spin"></i> AI analyzing your resume...</div>`;
-    uploadStatus.classList.remove('hidden');
-
-    try {
-        const res = await authenticatedFetch(`/profile/upload-resume`, {
-            method: 'POST',
-            body: formData
-        });
-        const data = await safeJson(res);
-
-        if (res.ok) {
-            currentUser.skills = data.skills_identified;
-            currentUser.resume_link = data.resume_url;
-            localStorage.setItem('user', JSON.stringify(currentUser));
-
-            renderSkills(currentUser.skills, currentUser.verified_skills || []);
-            loadDashboardStats();
-
-            const skillCount = data.skills_identified?.length || 0;
-            uploadStatus.innerHTML = `
-                <div style="color:var(--secondary); font-weight:600; display:flex; align-items:center; gap:8px;">
-                    <i class="fas fa-check-circle"></i>
-                    <span>Resume uploaded! ${skillCount} skill${skillCount !== 1 ? 's' : ''} detected.</span>
-                </div>
-                <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
-                    ${(data.skills_identified || []).map(s => `<span class="skill-chip skill-chip-owned">${escapeHtml(s)}</span>`).join('')}
-                </div>`;
-            showToast(`Resume parsed! ${skillCount} skills found.`, 'success');
-        } else {
-            uploadStatus.innerHTML = `<p style="color:#ef4444;"><i class="fas fa-exclamation-circle"></i> ${escapeHtml(getErrorMessage(data, 'Upload failed.'))}</p>`;
-            showToast(getErrorMessage(data, 'Resume upload failed.'), 'error');
+function addSkillFromPicker() {
+    const input = document.getElementById('skillPickerInput');
+    const val = (input.value || '').trim();
+    if (!val) return;
+    if (!resumeState.skills.some(s => s.toLowerCase() === val.toLowerCase())) {
+        const unverifiedCount = resumeState.skills.filter(
+            s => !resumeState.verified_skills.some(v => v.toLowerCase() === s.toLowerCase())
+        ).length;
+        if (unverifiedCount >= 15) {
+            showToast('Maximum 15 unverified self-reported skills allowed. Verify existing skills first!', 'warning');
+            return;
         }
-    } catch (err) {
-        uploadStatus.innerHTML = `<p style="color:#ef4444;">Server error. Please try again.</p>`;
-        showToast('Server error.', 'error');
+        resumeState.skills.push(val);
+    }
+    input.value = '';
+    renderSkills(resumeState.skills, resumeState.verified_skills);
+    renderLiveAtsPreview();
+}
+
+function removeSkillFromBuilder(skill) {
+    resumeState.skills = resumeState.skills.filter(s => s.toLowerCase() !== skill.toLowerCase());
+    resumeState.verified_skills = resumeState.verified_skills.filter(s => s.toLowerCase() !== skill.toLowerCase());
+    renderSkills(resumeState.skills, resumeState.verified_skills);
+    renderLiveAtsPreview();
+}
+
+function addResumeItem(kind) {
+    if (kind === 'projects') resumeState.projects.push({ title: '', role: '', tech_stack: '', duration: '', description: '', link: '' });
+    if (kind === 'experience') resumeState.experience.push({ role: '', organization: '', duration: '', description: '' });
+    if (kind === 'certifications') resumeState.certifications.push({ name: '', issuer: '', year: '' });
+    if (kind === 'achievements') resumeState.achievements.push({ title: '', year: '', description: '' });
+    renderResumeLists();
+    renderLiveAtsPreview();
+}
+
+function removeResumeItem(kind, idx) {
+    resumeState[kind].splice(idx, 1);
+    renderResumeLists();
+    renderLiveAtsPreview();
+}
+
+function updateResumeItemField(kind, idx, field, val) {
+    if (resumeState[kind] && resumeState[kind][idx]) {
+        resumeState[kind][idx][field] = val;
+        renderLiveAtsPreview();
     }
 }
 
-function handleResumeDrop(event) {
-    event.preventDefault();
-    document.getElementById('resumeDropZone').classList.remove('drag-over');
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    if (file.type !== 'application/pdf') { showToast('Only PDF files are allowed.', 'warning'); return; }
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    document.getElementById('resumeInput').files = dt.files;
-    uploadResume();
+function renderResumeLists() {
+    const pDiv = document.getElementById('resProjectsList');
+    if (pDiv) {
+        pDiv.innerHTML = resumeState.projects.map((p, i) => `
+            <div class="dyn-item-card">
+                <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                    <strong>Project #${i + 1}</strong>
+                    <button type="button" class="btn-icon-danger" onclick="removeResumeItem('projects', ${i})"><i class="fas fa-trash"></i></button>
+                </div>
+                <div class="form-grid">
+                    <input class="form-input" placeholder="Project Title" value="${escapeHtml(p.title || '')}" oninput="updateResumeItemField('projects', ${i}, 'title', this.value)">
+                    <input class="form-input" placeholder="Tech Stack (e.g. FastAPI, React)" value="${escapeHtml(p.tech_stack || '')}" oninput="updateResumeItemField('projects', ${i}, 'tech_stack', this.value)">
+                    <input class="form-input" placeholder="Role" value="${escapeHtml(p.role || '')}" oninput="updateResumeItemField('projects', ${i}, 'role', this.value)">
+                    <input class="form-input" placeholder="Duration / Link" value="${escapeHtml(p.duration || '')}" oninput="updateResumeItemField('projects', ${i}, 'duration', this.value)">
+                </div>
+                <textarea class="form-input" rows="2" style="margin-top:8px;" placeholder="Key impact & deliverables..." oninput="updateResumeItemField('projects', ${i}, 'description', this.value)">${escapeHtml(p.description || '')}</textarea>
+            </div>
+        `).join('');
+    }
+
+    const eDiv = document.getElementById('resExperienceList');
+    if (eDiv) {
+        eDiv.innerHTML = resumeState.experience.map((ex, i) => `
+            <div class="dyn-item-card">
+                <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                    <strong>Experience #${i + 1}</strong>
+                    <button type="button" class="btn-icon-danger" onclick="removeResumeItem('experience', ${i})"><i class="fas fa-trash"></i></button>
+                </div>
+                <div class="form-grid">
+                    <input class="form-input" placeholder="Role / Title" value="${escapeHtml(ex.role || '')}" oninput="updateResumeItemField('experience', ${i}, 'role', this.value)">
+                    <input class="form-input" placeholder="Organization" value="${escapeHtml(ex.organization || '')}" oninput="updateResumeItemField('experience', ${i}, 'organization', this.value)">
+                    <input class="form-input" placeholder="Duration (e.g. May–Jul 2026)" value="${escapeHtml(ex.duration || '')}" oninput="updateResumeItemField('experience', ${i}, 'duration', this.value)">
+                </div>
+                <textarea class="form-input" rows="2" style="margin-top:8px;" placeholder="Summary of work..." oninput="updateResumeItemField('experience', ${i}, 'description', this.value)">${escapeHtml(ex.description || '')}</textarea>
+            </div>
+        `).join('');
+    }
+
+    const cDiv = document.getElementById('resCertificationsList');
+    if (cDiv) {
+        cDiv.innerHTML = resumeState.certifications.map((c, i) => `
+            <div class="dyn-item-card" style="display:grid;grid-template-columns:1fr 1fr 90px auto;gap:8px;align-items:center;">
+                <input class="form-input" placeholder="Certification Name" value="${escapeHtml(c.name || '')}" oninput="updateResumeItemField('certifications', ${i}, 'name', this.value)">
+                <input class="form-input" placeholder="Issuer" value="${escapeHtml(c.issuer || '')}" oninput="updateResumeItemField('certifications', ${i}, 'issuer', this.value)">
+                <input class="form-input" placeholder="Year" value="${escapeHtml(c.year || '')}" oninput="updateResumeItemField('certifications', ${i}, 'year', this.value)">
+                <button type="button" class="btn-icon-danger" onclick="removeResumeItem('certifications', ${i})"><i class="fas fa-trash"></i></button>
+            </div>
+        `).join('');
+    }
+
+    const aDiv = document.getElementById('resAchievementsList');
+    if (aDiv) {
+        aDiv.innerHTML = resumeState.achievements.map((a, i) => `
+            <div class="dyn-item-card" style="display:grid;grid-template-columns:1fr 90px 1fr auto;gap:8px;align-items:center;">
+                <input class="form-input" placeholder="Achievement Title" value="${escapeHtml(a.title || '')}" oninput="updateResumeItemField('achievements', ${i}, 'title', this.value)">
+                <input class="form-input" placeholder="Year" value="${escapeHtml(a.year || '')}" oninput="updateResumeItemField('achievements', ${i}, 'year', this.value)">
+                <input class="form-input" placeholder="Details" value="${escapeHtml(a.description || '')}" oninput="updateResumeItemField('achievements', ${i}, 'description', this.value)">
+                <button type="button" class="btn-icon-danger" onclick="removeResumeItem('achievements', ${i})"><i class="fas fa-trash"></i></button>
+            </div>
+        `).join('');
+    }
+}
+
+function renderLiveAtsPreview() {
+    const preview = document.getElementById('atsLivePreview');
+    if (!preview) return;
+    const headline = document.getElementById('resHeadline')?.value || '';
+    const phone = document.getElementById('resPhone')?.value || '';
+    const li = document.getElementById('resLinkedin')?.value || '';
+    const gh = document.getElementById('resGithub')?.value || '';
+    const obj = document.getElementById('resObjective')?.value || '';
+    const tpl = document.getElementById('resTemplate')?.value || 'ats-classic';
+    const accent = tpl === 'ats-modern' ? '#1a7a32' : tpl === 'ats-compact' ? '#1e3a8a' : '#1e293b';
+
+    const acad = resumeState.academics || {};
+    const vSkills = resumeState.verified_skills || [];
+    const selfOnly = (resumeState.skills || []).filter(s => !vSkills.some(v => v.toLowerCase() === s.toLowerCase()));
+
+    const secLabel = acad.is_dse ? 'Diploma %' : '12th %';
+    const secVal = acad.is_dse ? acad.diploma_pct : acad.twelfth_pct;
+
+    preview.innerHTML = `
+        <div style="border-bottom:2px solid ${accent};padding-bottom:8px;margin-bottom:8px;">
+            <div style="font-size:1.25rem;font-weight:800;color:${accent};">${escapeHtml(resumeState.full_name || 'Student')}</div>
+            ${headline ? `<div style="font-weight:600;color:#475569;font-size:0.85rem;">${escapeHtml(headline)}</div>` : ''}
+            <div style="font-size:0.76rem;color:#64748b;margin-top:3px;">${escapeHtml([resumeState.email, phone, li, gh].filter(Boolean).join(' | '))}</div>
+        </div>
+        ${obj ? `<div class="ats-sec-hdr" style="color:${accent};">Career Objective</div><p>${escapeHtml(obj)}</p>` : ''}
+        <div class="ats-sec-hdr" style="color:${accent};">Academic Credentials (${acad.verification_status === 'Verified' ? 'Exam-Verified*' : 'Pending Verification'})</div>
+        <div style="font-size:0.78rem;color:#334155;">
+            <b>${escapeHtml(acad.branch_name || acad.branch_code || 'Engineering')}</b> • Year ${acad.study_year || '—'} • ${acad.is_dse ? 'DSE' : 'Regular'}<br>
+            10th: <b>${acad.tenth_pct ?? '—'}%</b> | ${secLabel}: <b>${secVal ?? '—'}%</b> | Aggregate: <b>${acad.aggregate_pct ?? '—'}%</b> | CGPA: <b>${acad.cgpa ?? '—'}</b> | ATKTs: <b>${acad.active_atkt_count ?? '—'}</b>
+        </div>
+        <div class="ats-sec-hdr" style="color:${accent};">Technical Skills</div>
+        <div style="font-size:0.8rem;">
+            <b>Verified Skills (Portal Assessed):</b> ${escapeHtml(vSkills.join(', ') || 'None yet')}<br>
+            ${selfOnly.length ? `<b>Additional Self-Reported Skills:</b> ${escapeHtml(selfOnly.join(', '))}` : ''}
+        </div>
+        ${resumeState.projects.length ? `<div class="ats-sec-hdr" style="color:${accent};">Projects</div>` +
+            resumeState.projects.map(p => `<div style="margin-bottom:5px;"><b>${escapeHtml(p.title)}</b> ${p.tech_stack ? `<i>(${escapeHtml(p.tech_stack)})</i>` : ''}<br>${escapeHtml(p.description)}</div>`).join('') : ''}
+        ${resumeState.experience.length ? `<div class="ats-sec-hdr" style="color:${accent};">Experience</div>` +
+            resumeState.experience.map(ex => `<div style="margin-bottom:5px;"><b>${escapeHtml(ex.role)}</b> – ${escapeHtml(ex.organization)} (${escapeHtml(ex.duration)})<br>${escapeHtml(ex.description)}</div>`).join('') : ''}
+        ${resumeState.certifications.length ? `<div class="ats-sec-hdr" style="color:${accent};">Certifications</div>` +
+            resumeState.certifications.map(c => `<div>• ${escapeHtml(c.name)} (${escapeHtml(c.issuer)} ${escapeHtml(c.year)})</div>`).join('') : ''}
+    `;
+}
+
+async function saveResumeBuilder() {
+    const payload = {
+        headline: document.getElementById('resHeadline').value.trim(),
+        phone: document.getElementById('resPhone').value.trim(),
+        linkedin_url: document.getElementById('resLinkedin').value.trim(),
+        github_url: document.getElementById('resGithub').value.trim(),
+        portfolio_url: document.getElementById('resPortfolio').value.trim(),
+        career_objective: document.getElementById('resObjective').value.trim(),
+        selected_template: document.getElementById('resTemplate').value,
+        projects: resumeState.projects,
+        experience: resumeState.experience,
+        certifications: resumeState.certifications,
+        achievements: resumeState.achievements,
+        skills: resumeState.skills,
+    };
+
+    try {
+        const res = await authenticatedFetch('/resume/me', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        const json = await safeJson(res);
+        if (res.ok) {
+            showToast('Resume saved to PostgreSQL!', 'success');
+            await Promise.all([loadResumeBuilder(), loadProfile(), loadDashboardStats(), loadJobs()]);
+        } else {
+            showToast(getErrorMessage(json, 'Failed to save resume.'), 'error');
+        }
+    } catch (_) {
+        showToast('Network error saving resume.', 'error');
+    }
+}
+
+async function downloadServerResumePdf() {
+    showToast('Generating official server-verified ATS PDF...', 'info');
+    try {
+        await downloadAuthenticatedFile('/resume/me/pdf', 'Official_ATS_Resume.pdf');
+        showToast('Official ATS Resume PDF downloaded!', 'success');
+    } catch (e) {
+        showToast(e.message || 'Failed to download PDF.', 'error');
+    }
 }
 
 // ==========================================
-// AI VERIFICATION & QUIZ
+// SERVER-SIDE AI QUIZ & VERIFICATION
 // ==========================================
 async function startVerification(skill) {
-    // ── 24-hour cooldown check ──────────────────────────────────────────
-    try {
-        const histRes = await authenticatedFetch(`/skills/history`);
-        if (histRes.ok) {
-            const histData = await safeJson(histRes);
-            const attempts = Array.isArray(histData.data) ? histData.data : [];
-            const now = Date.now();
-            const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
-
-            // Find most recent failed attempt for this skill
-            const recentFail = attempts.find(a =>
-                a.skill_name?.toLowerCase() === skill.toLowerCase() &&
-                a.passed === false &&
-                (now - new Date(a.created_at).getTime()) < TWENTY_FOUR_HOURS
-            );
-
-            if (recentFail) {
-                const failedAt = new Date(recentFail.created_at).getTime();
-                const elapsed = now - failedAt;
-                const remaining = TWENTY_FOUR_HOURS - elapsed;
-                const hoursLeft = Math.ceil(remaining / (60 * 60 * 1000));
-                const minutesLeft = Math.ceil(remaining / (60 * 1000));
-                const displayTime = hoursLeft >= 1 ? `${hoursLeft} hour${hoursLeft > 1 ? 's' : ''}` : `${minutesLeft} minute${minutesLeft > 1 ? 's' : ''}`;
-                showToast(`⏳ You failed the ${skill} quiz recently. Please wait ${displayTime} before retrying.`, 'warning', 6000);
-                return; // Block quiz start
-            }
-        }
-    } catch (_) { /* Non-fatal — proceed with quiz if check fails */ }
-    // ───────────────────────────────────────────────────────────────────
-
     currentQuizSkill = skill;
+    currentQuizSessionId = null;
     const modal = document.getElementById('quizModal');
     const loading = document.getElementById('quizLoading');
     const questionsDiv = document.getElementById('quizQuestions');
@@ -781,24 +1003,29 @@ async function startVerification(skill) {
     resultDiv.classList.add('hidden');
 
     try {
-        const res = await authenticatedFetch(`/ai/quiz`, {
+        const res = await authenticatedFetch('/ai/quiz', {
             method: 'POST',
             body: JSON.stringify({ skill })
         });
         const data = await safeJson(res);
-
-        if (data.quiz && data.quiz.length > 0) {
+        if (!res.ok) {
+            closeModal();
+            showToast(getErrorMessage(data, 'Cannot start quiz right now.'), 'warning', 6000);
+            return;
+        }
+        if (data.quiz && data.quiz.length > 0 && data.session_id) {
+            currentQuizSessionId = data.session_id;
             currentQuizData = data.quiz;
             loading.classList.add('hidden');
             questionsDiv.classList.remove('hidden');
             renderQuizForm(skill, data.quiz);
             startQuizTimer(5 * 60);
         } else {
-            throw new Error('AI returned empty quiz.');
+            throw new Error('Empty quiz');
         }
     } catch (err) {
         closeModal();
-        showToast('Failed to generate quiz. Please try again.', 'error');
+        showToast('Failed to generate quiz.', 'error');
     }
 }
 
@@ -807,21 +1034,18 @@ function startQuizTimer(seconds) {
     const display = document.getElementById('timerDisplay');
     if (!badge || !display) return;
     badge.classList.remove('hidden');
-
     clearInterval(quizTimerInterval);
     let remaining = seconds;
-
     quizTimerInterval = setInterval(() => {
         remaining--;
         const m = Math.floor(remaining / 60);
         const s = remaining % 60;
         display.innerText = `${m}:${s.toString().padStart(2, '0')}`;
-
         if (remaining <= 60) { badge.style.background = '#fee2e2'; badge.style.color = '#dc2626'; }
         if (remaining <= 0) {
             clearInterval(quizTimerInterval);
             showToast('Time is up! Auto-submitting...', 'warning');
-            submitQuiz();
+            submitQuiz(true);
         }
     }, 1000);
 }
@@ -829,104 +1053,118 @@ function startQuizTimer(seconds) {
 function renderQuizForm(skill, questions) {
     document.getElementById('quizSkillTitle').innerText = `Skill: ${skill}`;
     const form = document.getElementById('quizForm');
-    const progressFill = document.getElementById('quizProgressFill');
     form.innerHTML = '';
-
     questions.forEach((q, index) => {
         const qDiv = document.createElement('div');
         qDiv.className = 'quiz-question';
-
-        let optionsHtml = '';
-        q.options.forEach((opt, optIndex) => {
-            optionsHtml += `
-                <label class="quiz-option">
-                    <input type="radio" name="q${index}" value="${optIndex}" onchange="updateQuizProgress(${questions.length})">
-                    <span class="option-text">${escapeHtml(opt)}</span>
-                </label>`;
-        });
-
-        qDiv.innerHTML = `<p style="font-weight:600;margin-bottom:10px;color:#1e293b;">${index + 1}. ${escapeHtml(q.question)}</p>${optionsHtml}`;
+        const optionsHtml = q.options.map((opt, optIndex) => `
+            <label class="quiz-option">
+                <input type="radio" name="q${index}" value="${optIndex}" onchange="updateQuizProgress(${questions.length})">
+                <span class="option-text">${escapeHtml(opt)}</span>
+            </label>`).join('');
+        qDiv.innerHTML = `<p style="font-weight:600;margin-bottom:10px;">${index + 1}. ${escapeHtml(q.question)}</p>${optionsHtml}`;
         form.appendChild(qDiv);
     });
 }
 
 function updateQuizProgress(total) {
     const answered = document.querySelectorAll('#quizForm input[type="radio"]:checked').length;
-    const pct = (answered / total) * 100;
     const fill = document.getElementById('quizProgressFill');
-    if (fill) fill.style.width = pct + '%';
+    if (fill) fill.style.width = ((answered / total) * 100) + '%';
 }
 
-async function submitQuiz() {
-    clearInterval(quizTimerInterval);
-    const badge = document.getElementById('quizTimerBadge');
-    if (badge) badge.classList.add('hidden');
-
-    if (!currentQuizData) return;
-
+async function submitQuiz(isTimeout = false) {
+    if (!currentQuizData || !currentQuizSessionId) return;
     const answers = [];
     let allAnswered = true;
-
-    currentQuizData.forEach((q, index) => {
+    currentQuizData.forEach((_, index) => {
         const selected = document.querySelector(`input[name="q${index}"]:checked`);
         if (!selected) { allAnswered = false; answers.push(-1); }
-        else answers.push(parseInt(selected.value));
+        else answers.push(parseInt(selected.value, 10));
     });
 
-    if (!allAnswered) {
+    if (!allAnswered && !isTimeout) {
         showToast('Please answer all questions before submitting.', 'warning');
         return;
     }
 
-    let score = 0;
-    currentQuizData.forEach((q, index) => {
-        if (answers[index] === q.correctIndex) score++;
-    });
+    clearInterval(quizTimerInterval);
+    document.getElementById('quizTimerBadge')?.classList.add('hidden');
 
-    const passed = score >= 4;
+    try {
+        const res = await authenticatedFetch('/skills/submit', {
+            method: 'POST',
+            body: JSON.stringify({ session_id: currentQuizSessionId, answers })
+        });
+        const data = await safeJson(res);
+        if (!res.ok) {
+            showToast(getErrorMessage(data, 'Quiz submission failed.'), 'error');
+            return;
+        }
 
-    document.getElementById('quizQuestions').classList.add('hidden');
-    document.getElementById('quizResult').classList.remove('hidden');
+        document.getElementById('quizQuestions').classList.add('hidden');
+        document.getElementById('quizResult').classList.remove('hidden');
 
-    const resultIcon = document.getElementById('resultIcon');
-    const resultTitle = document.getElementById('resultTitle');
-    const resultMessage = document.getElementById('resultMessage');
-    const retryBtn = document.getElementById('retryBtn');
+        const resultIcon = document.getElementById('resultIcon');
+        const resultTitle = document.getElementById('resultTitle');
+        const resultMessage = document.getElementById('resultMessage');
+        const retryBtn = document.getElementById('retryBtn');
+        const matchContainer = document.getElementById('quizResultMatchContainer');
+        if (matchContainer) matchContainer.innerHTML = '';
 
-    if (passed) {
-        resultIcon.className = 'fas fa-medal';
-        resultIcon.style.color = '#f59e0b';
-        resultTitle.innerText = 'Verified! Gold Badge Earned.';
-        resultMessage.innerText = `You scored ${score}/${currentQuizData.length}. ${currentQuizSkill} has been verified!`;
-        showToast(`${currentQuizSkill} verified! Gold Badge awarded.`, 'success', 6000);
-    } else {
-        resultIcon.className = 'fas fa-times-circle';
-        resultIcon.style.color = '#ef4444';
-        resultTitle.innerText = 'Not Quite There Yet';
-        resultMessage.innerText = `You scored ${score}/${currentQuizData.length}. You need 4/5 to pass.`;
-        if (retryBtn) retryBtn.style.display = 'inline-flex';
-        showStudyResources(currentQuizSkill);
+        const score = data.score ?? 0;
+        const total = data.total ?? 5;
+        const passed = !!data.passed;
+
+        if (passed) {
+            resultIcon.className = 'fas fa-medal';
+            resultIcon.style.color = '#f59e0b';
+            resultTitle.innerText = 'Verified! Gold Badge Earned.';
+            resultMessage.innerText = `You scored ${score}/${total}. ${currentQuizSkill} has been verified!`;
+            showToast(`${currentQuizSkill} verified! Gold Badge awarded.`, 'success', 6000);
+
+            if (!currentUser.verified_skills) currentUser.verified_skills = [];
+            if (!currentUser.verified_skills.some(v => v.toLowerCase() === currentQuizSkill.toLowerCase())) {
+                currentUser.verified_skills.push(currentQuizSkill);
+            }
+            localStorage.setItem('user', JSON.stringify(currentUser));
+            await Promise.all([loadResumeBuilder(), loadJobs(), loadDashboardStats()]);
+
+            if (data.topMatches?.length && matchContainer) {
+                matchContainer.innerHTML = `
+                    <div style="background:#f0fdf4;border:1.5px solid #16a34a;border-radius:12px;padding:14px;text-align:left;">
+                        <div style="font-weight:700;color:#16a34a;margin-bottom:6px;"><i class="fas fa-chart-line"></i> Top Matched Drives</div>
+                        ${data.topMatches.slice(0, 3).map(m => `
+                            <div style="background:#fff;padding:8px;border-radius:8px;border:1px solid #d1d5db;margin-top:6px;color:#1e293b;">
+                                <b>${escapeHtml(m.company_name)}</b> – ${escapeHtml(m.role_title)} (${m.matchPercentage}% Match)
+                            </div>`).join('')}
+                    </div>`;
+            }
+        } else {
+            resultIcon.className = 'fas fa-times-circle';
+            resultIcon.style.color = '#ef4444';
+            resultTitle.innerText = 'Not Quite There Yet';
+            resultMessage.innerText = `You scored ${score}/${total}. You need 4/5 to pass.`;
+            if (retryBtn) retryBtn.style.display = 'inline-flex';
+            showStudyResources(currentQuizSkill);
+        }
+
+        await fetchAIFeedback(currentQuizSkill, score, total);
+    } catch (e) {
+        showToast('Server error grading quiz.', 'error');
     }
-
-    await saveVerification(score, passed);
-    await fetchAIFeedback(currentQuizSkill, score, currentQuizData.length);
 }
 
 function showStudyResources(skill) {
     const box = document.getElementById('studyResourcesBox');
     const list = document.getElementById('studyResourcesList');
     if (!box || !list) return;
-
-    const s = (skill || '').toLowerCase();
     const resources = [
-        { label: `Free ${skill} Course`, url: `https://www.freecodecamp.org`, icon: 'fa-graduation-cap' },
+        { label: `Free ${skill} Course`, url: 'https://www.freecodecamp.org', icon: 'fa-graduation-cap' },
         { label: `${skill} on YouTube`, url: `https://www.youtube.com/results?search_query=${encodeURIComponent(skill + ' tutorial')}`, icon: 'fa-play-circle' },
-        { label: `${skill} Documentation`, url: `https://devdocs.io`, icon: 'fa-book' }
+        { label: `${skill} Documentation`, url: 'https://devdocs.io', icon: 'fa-book' }
     ];
-
-    list.innerHTML = resources.map(r =>
-        `<a href="${r.url}" target="_blank" rel="noopener" class="resource-link"><i class="fas ${r.icon}"></i> ${escapeHtml(r.label)}</a>`
-    ).join('');
+    list.innerHTML = resources.map(r => `<a href="${r.url}" target="_blank" rel="noopener" class="resource-link"><i class="fas ${r.icon}"></i> ${escapeHtml(r.label)}</a>`).join('');
     box.classList.remove('hidden');
 }
 
@@ -934,89 +1172,18 @@ async function fetchAIFeedback(skill, score, total) {
     const box = document.getElementById('aiFeedbackBox');
     const text = document.getElementById('aiFeedbackText');
     if (!box || !text) return;
-
     box.classList.remove('hidden');
     text.innerText = 'Getting personalized feedback from AI...';
-
     try {
-        const res = await authenticatedFetch(`/ai/feedback`, {
+        const res = await authenticatedFetch('/ai/feedback', {
             method: 'POST',
             body: JSON.stringify({ skill, score, total })
         });
         const data = await safeJson(res);
-        if (data.feedback) {
-            text.innerText = data.feedback;
-        } else {
-            box.classList.add('hidden');
-        }
-    } catch (err) {
+        if (data.feedback) text.innerText = data.feedback;
+        else box.classList.add('hidden');
+    } catch (_) {
         box.classList.add('hidden');
-    }
-}
-
-async function saveVerification(score, passed) {
-    const skill = currentQuizSkill;
-    const response = await authenticatedFetch(`/skills/submit`, {
-        method: 'POST',
-        body: JSON.stringify({ user_id: currentUser.id, skill_name: skill, score, passed })
-    });
-
-    if (passed) {
-        const data = await safeJson(response);
-
-        if (!currentUser.verified_skills) currentUser.verified_skills = [];
-        if (!currentUser.verified_skills.some(v => v.toLowerCase() === skill.toLowerCase())) {
-            currentUser.verified_skills.push(skill);
-        }
-        localStorage.setItem('user', JSON.stringify(currentUser));
-        renderSkills(currentUser.skills || [], currentUser.verified_skills);
-        applyFilters();
-        loadDashboardStats();
-
-        // NEW: Show match results if available
-        if (data.topMatches && data.topMatches.length > 0) {
-            const matchInfo = data.matchInfo || {};
-            const matchMessage = `
-                <div style="background:#f0fdf4;border:2px solid #16a34a;border-radius:12px;padding:16px;margin-top:12px;">
-                    <div style="font-weight:700;color:#16a34a;margin-bottom:8px;font-size:1rem;">
-                        <i class="fas fa-chart-line"></i> Job Matching Results
-                    </div>
-                    <div style="color:#065f46;font-size:0.9rem;margin-bottom:12px;">
-                        Analyzed ${matchInfo.totalJobsAnalyzed || 0} opportunities:
-                        ${matchInfo.perfectMatches || 0} perfect matches, ${matchInfo.goodMatches || 0} good matches
-                    </div>
-                    <div style="font-weight:600;color:#1e293b;margin-bottom:8px;">Top Matches:</div>
-                    <div style="display:flex;flex-direction:column;gap:6px;">
-                        ${data.topMatches.slice(0, 3).map(match => `
-                            <div style="background:white;padding:8px;border-radius:8px;border:1px solid #d1d5db;">
-                                <div style="font-weight:600;color:#1e293b;">${escapeHtml(match.company_name)} - ${escapeHtml(match.role_title)}</div>
-                                <div style="color:#16a34a;font-size:0.85rem;margin-top:4px;">
-                                    <i class="fas fa-percentage"></i> ${match.matchPercentage}% Match
-                                    (${match.matchedSkills.length}/${match.matchedSkills.length + (match.missingSkills?.length || 0)} skills)
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>
-                    <div style="margin-top:12px;padding-top:12px;border-top:1px solid #d1d5db;">
-                        <button onclick="switchTab('jobs');closeModal();" class="btn btn-primary" style="width:100%;">
-                            <i class="fas fa-briefcase"></i> View All Matched Jobs
-                        </button>
-                    </div>
-                </div>
-            `;
-
-            // Add to quiz result modal
-            const resultDiv = document.getElementById('quizResult');
-            if (resultDiv) {
-                const existingContent = resultDiv.innerHTML;
-                resultDiv.innerHTML = existingContent + matchMessage;
-            }
-
-            showToast(`Found ${matchInfo.goodMatches || 0} great matches after verifying ${skill}!`, 'success', 8000);
-        }
-
-        // Refresh jobs to show updated match ratios
-        loadJobs();
     }
 }
 
@@ -1028,30 +1195,23 @@ function retryCurrentSkill() {
 function closeModal() {
     clearInterval(quizTimerInterval);
     document.getElementById('quizModal')?.classList.add('hidden');
-
-    // Reset quiz modal state
-    const loading = document.getElementById('quizLoading');
-    const questions = document.getElementById('quizQuestions');
-    const result = document.getElementById('quizResult');
+    document.getElementById('quizLoading')?.classList.remove('hidden');
+    document.getElementById('quizQuestions')?.classList.add('hidden');
+    document.getElementById('quizResult')?.classList.add('hidden');
     const badge = document.getElementById('quizTimerBadge');
-    const aiFeedback = document.getElementById('aiFeedbackBox');
-    const studyBox = document.getElementById('studyResourcesBox');
-    const retryBtn = document.getElementById('retryBtn');
-
-    if (loading) loading.classList.remove('hidden');
-    if (questions) questions.classList.add('hidden');
-    if (result) result.classList.add('hidden');
     if (badge) { badge.classList.add('hidden'); badge.style.background = ''; badge.style.color = ''; }
-    if (aiFeedback) aiFeedback.classList.add('hidden');
-    if (studyBox) studyBox.classList.add('hidden');
+    document.getElementById('aiFeedbackBox')?.classList.add('hidden');
+    document.getElementById('studyResourcesBox')?.classList.add('hidden');
+    const matchContainer = document.getElementById('quizResultMatchContainer');
+    if (matchContainer) matchContainer.innerHTML = '';
+    const retryBtn = document.getElementById('retryBtn');
     if (retryBtn) retryBtn.style.display = 'none';
-
     const fill = document.getElementById('quizProgressFill');
     if (fill) fill.style.width = '0%';
 }
 
 // ==========================================
-// SKILL GAP ANALYSIS
+// AI SKILL GAP ANALYSIS
 // ==========================================
 function openSkillGapAnalysis() {
     document.getElementById('skillGapModal').classList.remove('hidden');
@@ -1059,371 +1219,177 @@ function openSkillGapAnalysis() {
 }
 
 async function runSkillGap() {
-    const select = document.getElementById('gapJobSelect');
-    const jobId = select?.value;
+    const jobId = document.getElementById('gapJobSelect')?.value;
     if (!jobId) { showToast('Please select an opportunity first.', 'warning'); return; }
-
     const job = allOpportunities.find(j => String(j.id) === String(jobId));
-    if (!job) { showToast('Could not find that job.', 'error'); return; }
+    if (!job) return;
 
     const resultDiv = document.getElementById('gapResult');
     resultDiv.classList.remove('hidden');
-    resultDiv.innerHTML = `<div style="text-align:center;padding:2rem;"><i class="fas fa-brain fa-spin" style="color:var(--primary);font-size:2rem;"></i><p style="margin-top:10px;color:#64748b;">AI generating your learning plan...</p></div>`;
+    resultDiv.innerHTML = `<div style="text-align:center;padding:2rem;"><i class="fas fa-brain fa-spin" style="color:var(--primary);font-size:2rem;"></i><p style="margin-top:10px;color:#64748b;">Generating learning plan...</p></div>`;
 
     try {
-        const res = await fetch(`${API_BASE_URL}/ai/skill-gap`, {
+        const res = await authenticatedFetch('/ai/skill-gap', {
             method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                userSkills: [...(currentUser.verified_skills || []), ...(currentUser.skills || [])],
-                targetRole: job.role_title,
-                requiredSkills: job.required_skills || []
-            })
+            body: JSON.stringify({ targetRole: job.role_title, requiredSkills: job.required_skills || [] })
         });
         const data = await safeJson(res);
-
         if (data.gapSkills?.length === 0) {
-            resultDiv.innerHTML = `
-                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:1.5rem;text-align:center;">
-                    <i class="fas fa-trophy" style="font-size:3rem;color:#16a34a;margin-bottom:1rem;"></i>
-                    <h3 style="color:#065f46;">You're Ready!</h3>
-                    <p style="color:#064e3b;">You have all the required skills for <strong>${escapeHtml(job.role_title)}</strong> at <strong>${escapeHtml(job.company_name)}</strong>!</p>
-                    <button onclick="applyJob('${job.id}')" class="btn btn-primary" style="margin-top:1rem;">Apply Now <i class="fas fa-arrow-right"></i></button>
-                </div>`;
+            resultDiv.innerHTML = `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:1.5rem;text-align:center;"><h3>You're Ready!</h3><p>You have all required skills for ${escapeHtml(job.role_title)}.</p></div>`;
             return;
         }
-
-        const plan = data.plan;
-        const weeks = Array.isArray(plan?.weeks) ? plan.weeks : [];
-
+        const plan = data.plan || {};
+        const weeks = Array.isArray(plan.weeks) ? plan.weeks : [];
         resultDiv.innerHTML = `
-            <div style="background:#f8fafc;border-radius:12px;padding:1.5rem;border:1px solid #e2e8f0;">
-                <h3 style="color:#1e293b;margin-bottom:8px;"><i class="fas fa-route" style="color:var(--primary);"></i> 30-Day Learning Plan</h3>
-                <p style="color:#475569;font-size:0.9rem;margin-bottom:1.5rem;">${escapeHtml(typeof plan === 'string' ? plan : plan?.summary || '')}</p>
-
-                <div style="margin-bottom:1.5rem;">
-                    <p style="font-weight:600;color:#1e293b;margin-bottom:8px;">Missing Skills:</p>
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                        ${(data.gapSkills || []).map(s => `<span class="skill-chip" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5;">${escapeHtml(s)}</span>`).join('')}
-                    </div>
+            <div style="background:#f8fafc;border-radius:12px;padding:1.5rem;border:1px solid #e2e8f0;color:#1e293b;">
+                <h3>30-Day Learning Plan</h3>
+                <p style="font-size:0.9rem;margin:6px 0 12px;">${escapeHtml(plan.summary || '')}</p>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+                    ${(data.gapSkills || []).map(s => `<span class="skill-chip" style="background:#fee2e2;color:#dc2626;">${escapeHtml(s)}</span>`).join('')}
                 </div>
-
-                ${weeks.length > 0 ? `
-                <div style="display:grid;gap:10px;">
-                    ${weeks.map(w => {
-            const rawResource = (w.resource || '').trim();
-            // Check if the resource is a real URL (starts with http:// or https://)
-            const isRealUrl = /^https?:\/\//i.test(rawResource);
-            let linkUrl = '';
-            let linkLabel = '';
-            if (rawResource) {
-                if (isRealUrl) {
-                    linkUrl = rawResource;
-                    linkLabel = rawResource.length > 60 ? rawResource.substring(0, 57) + '...' : rawResource;
-                } else {
-                    // It's plain text like "Search SQLite tutorial on YouTube" — create a Google search link
-                    linkUrl = 'https://www.google.com/search?q=' + encodeURIComponent(rawResource);
-                    linkLabel = rawResource;
-                }
-            }
-            return `
-                        <div style="background:white;border-radius:10px;padding:14px;border:1px solid #e2e8f0;display:flex;gap:12px;align-items:flex-start;">
-                            <div style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:white;border-radius:8px;padding:6px 12px;font-weight:700;font-size:0.85rem;white-space:nowrap;">Wk ${w.week}</div>
-                            <div>
-                                <p style="font-weight:600;color:#1e293b;margin-bottom:3px;">${escapeHtml(w.focus || '')}</p>
-                                <p style="color:#64748b;font-size:0.85rem;margin-bottom:4px;">${escapeHtml(w.goal || '')}</p>
-                                ${linkUrl ? `<a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-size:0.8rem;font-weight:500;"><i class="fas fa-external-link-alt"></i> ${escapeHtml(linkLabel)}</a>` : ''}
-                            </div>
-                        </div>`;
-        }).join('')}
-                </div>` : ''}
-
-                ${plan?.tip ? `<div style="background:#fffbeb;border-radius:10px;padding:12px;margin-top:1rem;border:1px solid #fcd34d;">
-                    <p style="color:#b45309;font-size:0.9rem;"><i class="fas fa-lightbulb"></i> ${escapeHtml(plan.tip)}</p>
-                </div>` : ''}
+                ${weeks.map(w => `
+                    <div style="background:#fff;border-radius:8px;padding:10px;border:1px solid #e2e8f0;margin-bottom:8px;">
+                        <strong>Week ${w.week}: ${escapeHtml(w.focus || '')}</strong>
+                        <p style="font-size:0.84rem;color:#64748b;margin:4px 0;">${escapeHtml(w.goal || '')}</p>
+                        ${w.resource ? `<a href="${escapeHtml(w.resource)}" target="_blank" rel="noopener" style="color:var(--primary);font-size:0.8rem;">Open Resource</a>` : ''}
+                    </div>`).join('')}
             </div>`;
-    } catch (err) {
-        resultDiv.innerHTML = `<p style="color:#ef4444;text-align:center;">Failed to generate analysis. Please try again.</p>`;
+    } catch (_) {
+        resultDiv.innerHTML = `<p style="color:#ef4444;text-align:center;">Failed to generate analysis.</p>`;
     }
 }
 
 // ==========================================
-// PDF DOWNLOAD — PROFESSIONAL PLACEMENT PROFILE
+// ASSESSMENTS & TRAINING TAB
 // ==========================================
-async function downloadProfile() {
-    showToast('Building Placement Profile...', 'info', 4000);
-
-    // --- Fetch fresh stats ---
-    let stats = { total: 0, shortlisted: 0, offered: 0, rejected: 0, verifiedSkills: 0, profileScore: 0 };
+async function loadTrainingAndAssessments() {
     try {
-        const r = await fetch(`${API_BASE_URL}/stats/dashboard`, { headers: { 'Authorization': `Bearer ${token}` } });
-        if (r.ok) { const d = await safeJson(r); stats = d.data || stats; }
-    } catch (_) { }
+        const [aRes, tRes] = await Promise.all([
+            authenticatedFetch('/assessments/my'),
+            authenticatedFetch('/training/my')
+        ]);
+        const aJson = await safeJson(aRes);
+        const tJson = await safeJson(tRes);
 
-    const u = currentUser;
-    const name = escapeHtml(u.full_name || u.name || 'Student');
-    const email = escapeHtml(u.email || '—');
-    const batch = escapeHtml(u.batch_year || '—');
-    const role = escapeHtml(u.role || 'Student');
-    const allSkills = u.skills || [];
-    const verifiedSkills = u.verified_skills || [];
-    const initials = name.replace(/[^A-Z]/g, '') || name.charAt(0).toUpperCase() || 'S';
-    const profileId = 'PT-' + Math.random().toString(36).substr(2, 8).toUpperCase();
-    const dateIssued = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
-    const scoreColor = stats.profileScore >= 70 ? '#16a34a' : stats.profileScore >= 40 ? '#d97706' : '#dc2626';
+        const sum = aJson.summary || {};
+        document.getElementById('studentAssessSummary').innerHTML = `
+            <div class="stat-card"><div class="stat-icon" style="background:#eff6ff;color:#1e40af;"><i class="fas fa-user-tie"></i></div><div><div class="stat-number">${sum.best_interview_pct ?? 0}%</div><div class="stat-label">Best Interview %</div></div></div>
+            <div class="stat-card"><div class="stat-icon" style="background:#f0fdf4;color:#16a34a;"><i class="fas fa-language"></i></div><div><div class="stat-number">${sum.language_pct ?? '—'}%</div><div class="stat-label">Language &amp; Soft-Skills</div></div></div>
+            <div class="stat-card"><div class="stat-icon" style="background:#fef3c7;color:#d97706;"><i class="fas fa-calculator"></i></div><div><div class="stat-number">${sum.aptitude_avg ?? 0}%</div><div class="stat-label">Aptitude Avg (${sum.aptitude_count || 0})</div></div></div>
+            <div class="stat-card"><div class="stat-icon" style="background:#ecfdf3;color:#25a244;"><i class="fas fa-award"></i></div><div><div class="stat-number">${sum.grooming_completed ? 'Yes' : 'No'}</div><div class="stat-label">Grooming Completed</div></div></div>
+        `;
 
-    // Skill rows helper
-    const renderSkillRow = (arr, verified = false) =>
-        arr.map(s =>
-            `<span style="display:inline-flex;align-items:center;gap:5px;background:${verified ? '#f0fdf4' : '#eff6ff'};
-            color:${verified ? '#166534' : '#1e40af'};border:1px solid ${verified ? '#86efac' : '#bfdbfe'};
-            padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600;margin:3px;">
-            ${verified ? '<span style="color:#ca8a04;font-size:11px;">★</span>' : ''}${escapeHtml(s)}</span>`
-        ).join('');
+        const needs = Array.isArray(tJson.needs) ? tJson.needs : [];
+        document.getElementById('studentTrainingNeeds').innerHTML = needs.length
+            ? needs.map(n => `<span class="elig-pill elig-no"><i class="fas fa-exclamation-circle"></i> ${escapeHtml(n.category)}: ${escapeHtml(n.reason)}</span>`).join('')
+            : '<span class="elig-pill elig-ok"><i class="fas fa-check-circle"></i> No remediation training needs flagged!</span>';
 
-    const html = `
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Arial', Helvetica, sans-serif; font-size: 12px; color: #1e293b; background: #fff; }
-  .page { width: 210mm; min-height: 297mm; padding: 18mm 18mm 14mm; }
+        const enr = Array.isArray(tJson.enrollments) ? tJson.enrollments : [];
+        document.getElementById('studentTrainingSessions').innerHTML = enr.length
+            ? enr.map(e => `
+                <tr>
+                    <td><strong>${escapeHtml(e.title)}</strong></td>
+                    <td><span class="tag">${escapeHtml(e.category)}</span></td>
+                    <td>${e.schedule_datetime ? new Date(e.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br><span style="font-size:0.78rem;color:#64748b;">${escapeHtml(e.venue || '')}</span></td>
+                    <td style="font-size:0.82rem;">${escapeHtml(e.assignment_source)} — ${escapeHtml(e.trigger_reason)}</td>
+                    <td><span class="elig-pill ${e.attendance_status === 'Completed' || e.attendance_status === 'Attended' ? 'elig-ok' : 'elig-no'}">${escapeHtml(e.attendance_status)}</span></td>
+                </tr>`).join('')
+            : '<tr><td colspan="5" style="text-align:center;padding:2rem;color:#94a3b8;">No training sessions assigned yet.</td></tr>';
 
-  /* ── HEADER ── */
-    .hdr { display:flex; align-items:center; justify-content:space-between; padding-bottom:10px; border-bottom:3px solid #25a244; margin-bottom:18px; }
-  .hdr-logo  { display:flex; align-items:center; gap:10px; }
-    .hdr-icon  { width:46px; height:46px; border-radius:10px; background:linear-gradient(135deg,#25a244,#1a7a32); display:flex; align-items:center; justify-content:center; color:#fff; font-size:22px; font-weight:900; }
-    .hdr-title { font-size:20px; font-weight:800; color:#25a244; letter-spacing:-0.3px; }
-  .hdr-sub   { font-size:10px; color:#64748b; margin-top:1px; }
-  .doc-label { text-align:right; }
-  .doc-label h2 { font-size:13px; font-weight:700; color:#1e293b; letter-spacing:0.5px; text-transform:uppercase; }
-  .doc-label p  { font-size:9px; color:#64748b; margin-top:2px; }
+        const rows = Array.isArray(aJson.data) ? aJson.data : [];
+        document.getElementById('studentAssessmentRows').innerHTML = rows.length
+            ? rows.map(r => `
+                <tr>
+                    <td><strong>${escapeHtml(r.assessment_type)}</strong></td>
+                    <td>${escapeHtml(r.round_label || '—')}</td>
+                    <td>${r.score_obtained} / ${r.max_score}</td>
+                    <td><b>${r.percentage}%</b></td>
+                    <td><span class="elig-pill ${r.passed ? 'elig-ok' : 'elig-no'}">${r.passed ? 'Passed' : 'Needs Improvement'}</span></td>
+                    <td>${r.conducted_on || '—'}</td>
+                    <td style="font-size:0.82rem;color:#64748b;">${escapeHtml(r.remarks || '—')}</td>
+                </tr>`).join('')
+            : '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#94a3b8;">No assessment scores recorded yet.</td></tr>';
+    } catch (_) {
+        showToast('Failed to load assessments & training.', 'error');
+    }
+}
 
-  /* ── STUDENT BANNER ── */
-    .student-banner { background:linear-gradient(135deg,#25a244 0%,#1a7a32 100%); border-radius:12px; padding:18px 22px; display:flex; align-items:center; gap:18px; margin-bottom:18px; color:#fff; }
-  .avatar { width:62px; height:62px; border-radius:50%; background:rgba(255,255,255,0.2); border:3px solid rgba(255,255,255,0.5); display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; color:#fff; flex-shrink:0; }
-  .student-info h1 { font-size:20px; font-weight:800; letter-spacing:-0.3px; }
-  .student-info .meta { font-size:10px; opacity:0.85; margin-top:5px; }
-  .student-info .badges { margin-top:8px; display:flex; gap:6px; flex-wrap:wrap; }
-  .badge-pill { background:rgba(255,255,255,0.22); border:1px solid rgba(255,255,255,0.35); color:#fff; padding:3px 10px; border-radius:20px; font-size:9.5px; font-weight:600; }
-  .score-block { margin-left:auto; text-align:center; flex-shrink:0; }
-  .score-circle { width:62px; height:62px; border-radius:50%; border:4px solid rgba(255,255,255,0.4); display:flex; align-items:center; justify-content:center; flex-direction:column; }
-  .score-num  { font-size:17px; font-weight:800; line-height:1; }
-  .score-lbl  { font-size:8px; opacity:0.8; margin-top:1px; }
-
-  /* ── SECTION ── */
-  .section { margin-bottom:16px; }
-    .sec-title { display:flex; align-items:center; gap:7px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.7px; color:#25a244; border-bottom:1.5px solid #d1fae5; padding-bottom:5px; margin-bottom:10px; }
-  .sec-title span { font-size:13px; }
-
-  /* ── INFO TABLE ── */
-  .info-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 16px; }
-  .info-row  { display:flex; gap:6px; align-items:flex-start; }
-  .info-key  { font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; min-width:92px; padding-top:1px; }
-  .info-val  { font-size:11px; color:#1e293b; font-weight:500; }
-
-  /* ── STAT CARDS ── */
-  .stat-row  { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
-  .stat-box  { border-radius:8px; padding:10px 8px; text-align:center; border:1px solid #e2e8f0; }
-  .stat-num  { font-size:20px; font-weight:800; }
-  .stat-lbl  { font-size:9px; color:#64748b; margin-top:3px; font-weight:600; text-transform:uppercase; }
-
-  /* ── COMPETENCY BAR ── */
-  .bar-row   { margin-bottom:8px; }
-  .bar-label { display:flex; justify-content:space-between; font-size:10px; margin-bottom:3px; }
-  .bar-track { background:#e2e8f0; border-radius:4px; height:7px; }
-  .bar-fill  { border-radius:4px; height:7px; }
-
-  /* ── SIGNATURE ── */
-  .sig-row   { display:grid; grid-template-columns:1fr 1fr 1fr; gap:20px; margin-top:4px; }
-  .sig-box   { text-align:center; }
-  .sig-line  { border-top:1.5px solid #334155; margin-top:36px; padding-top:6px; font-size:9px; color:#64748b; font-weight:600; text-transform:uppercase; letter-spacing:0.5px; }
-
-  /* ── FOOTER ── */
-  .footer { margin-top:18px; padding-top:10px; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:flex-end; }
-  .footer-left  { font-size:8.5px; color:#94a3b8; line-height:1.6; }
-  .footer-right { text-align:right; font-size:8.5px; color:#94a3b8; }
-    .watermark    { color:#25a244; font-weight:700; font-size:9px; }
-
-  .verified-note { background:#fefce8; border:1px solid #fde68a; border-radius:6px; padding:6px 10px; font-size:9.5px; color:#92400e; margin-bottom:8px; }
-  .resume-badge  { display:inline-flex; align-items:center; gap:5px; background:#f0fdf4; border:1px solid #86efac; color:#166534; padding:4px 12px; border-radius:20px; font-size:10px; font-weight:600; }
-  .no-skill      { font-size:10px; color:#94a3b8; font-style:italic; }
-</style>
-</head>
-<body>
-<div class="page">
-
-  <!-- HEADER -->
-  <div class="hdr">
-    <div class="hdr-logo">
-                <div class="hdr-icon">P</div>
-      <div>
-                <div class="hdr-title">Placement Tracker</div>
-                <div class="hdr-sub">Placement & Internship Management Platform</div>
-      </div>
-    </div>
-    <div class="doc-label">
-      <h2>Student Placement Profile</h2>
-      <p>Document ID: ${profileId}</p>
-      <p>Issued: ${dateIssued}</p>
-    </div>
-  </div>
-
-  <!-- STUDENT BANNER -->
-  <div class="student-banner">
-    <div class="avatar">${initials.charAt(0)}</div>
-    <div class="student-info">
-      <h1>${name}</h1>
-      <div class="meta">${email} &nbsp;|&nbsp; Batch: ${batch} &nbsp;|&nbsp; Role: ${role}</div>
-      <div class="badges">
-        <span class="badge-pill">✓ Platform Verified</span>
-        ${verifiedSkills.length > 0 ? `<span class="badge-pill">★ ${verifiedSkills.length} AI-Certified Skill${verifiedSkills.length > 1 ? 's' : ''}</span>` : ''}
-        ${u.resume_link ? '<span class="badge-pill">Resume Uploaded</span>' : ''}
-      </div>
-    </div>
-    <div class="score-block">
-      <div class="score-circle">
-        <div class="score-num">${stats.profileScore}%</div>
-        <div class="score-lbl">Profile</div>
-      </div>
-      <div style="font-size:8.5px;margin-top:5px;opacity:0.85;">Strength Score</div>
-    </div>
-  </div>
-
-  <!-- PERSONAL INFORMATION -->
-  <div class="section">
-    <div class="sec-title"><span>Person</span> Personal &amp; Academic Information</div>
-    <div class="info-grid">
-      <div class="info-row"><span class="info-key">Full Name</span><span class="info-val">${name}</span></div>
-      <div class="info-row"><span class="info-key">Email Address</span><span class="info-val">${email}</span></div>
-      <div class="info-row"><span class="info-key">Batch / Year</span><span class="info-val">${batch}</span></div>
-      <div class="info-row"><span class="info-key">Account Role</span><span class="info-val">${role}</span></div>
-      <div class="info-row"><span class="info-key">Total Skills</span><span class="info-val">${allSkills.length} skills identified from resume</span></div>
-      <div class="info-row"><span class="info-key">Resume</span>
-        <span class="info-val">${u.resume_link ? '<span style="color:#16a34a;font-weight:700;">✓ Uploaded &amp; Verified</span>' : '<span style="color:#dc2626;">Not uploaded</span>'}</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- PLACEMENT STATISTICS -->
-  <div class="section">
-    <div class="sec-title"><span>Stats</span> Placement Activity Summary</div>
-    <div class="stat-row">
-      <div class="stat-box" style="background:#eff6ff;border-color:#bfdbfe;">
-        <div class="stat-num" style="color:#1d4ed8;">${stats.total}</div>
-        <div class="stat-lbl">Applied</div>
-      </div>
-      <div class="stat-box" style="background:#f0fdf4;border-color:#86efac;">
-        <div class="stat-num" style="color:#16a34a;">${stats.shortlisted}</div>
-        <div class="stat-lbl">Shortlisted</div>
-      </div>
-      <div class="stat-box" style="background:#fefce8;border-color:#fde68a;">
-        <div class="stat-num" style="color:#ca8a04;">${stats.offered}</div>
-        <div class="stat-lbl">Offered</div>
-      </div>
-      <div class="stat-box" style="background:#fef2f2;border-color:#fca5a5;">
-        <div class="stat-num" style="color:#dc2626;">${stats.rejected}</div>
-        <div class="stat-lbl">Rejected</div>
-      </div>
-            <div class="stat-box" style="background:#ecfdf3;border-color:#bbf7d0;">
-                <div class="stat-num" style="color:#25a244;">${verifiedSkills.length}</div>
-        <div class="stat-lbl">Verified Skills</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- PROFILE STRENGTH -->
-  <div class="section">
-    <div class="sec-title"><span>Analysis</span> Profile Strength Breakdown</div>
-    <div class="bar-row">
-      <div class="bar-label"><span>Resume Uploaded</span><span>${u.resume_link ? '30/30 pts' : '0/30 pts'}</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${u.resume_link ? 100 : 0}%;background:#16a34a;"></div></div>
-    </div>
-    <div class="bar-row">
-      <div class="bar-label"><span>AI-Verified Skills</span><span>${Math.min(verifiedSkills.length * 10, 40)}/40 pts</span></div>
-    <div class="bar-track"><div class="bar-fill" style="width:${Math.min((verifiedSkills.length * 10 / 40) * 100, 100)}%;background:#25a244;"></div></div>
-    </div>
-    <div class="bar-row">
-      <div class="bar-label"><span>Resume Skills</span><span>${Math.min(allSkills.length * 2, 20)}/20 pts</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.min((allSkills.length * 2 / 20) * 100, 100)}%;background:#0891b2;"></div></div>
-    </div>
-    <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
-      <span style="font-size:10px;color:#64748b;font-weight:600;">Overall Profile Score:</span>
-      <span style="font-size:13px;font-weight:800;color:${scoreColor};">${stats.profileScore}%</span>
-      <span style="font-size:9px;color:#64748b;">(${stats.profileScore >= 70 ? 'Excellent — Ready for placements' : stats.profileScore >= 40 ? 'Good — Verify more skills to improve' : 'Needs work — Upload resume & verify skills'})</span>
-    </div>
-  </div>
-
-  <!-- AI-VERIFIED SKILLS -->
-  <div class="section">
-    <div class="sec-title"><span>★</span> AI-Certified Skill Competency</div>
-    ${verifiedSkills.length > 0 ? `
-      <div class="verified-note">
-        The following skills have been assessed and certified by Placement Tracker AI Assessment System. Each skill was tested via a 5-question adaptive quiz with a minimum passing score of 80%.
-      </div>
-      <div style="margin-bottom:6px;">${renderSkillRow(verifiedSkills, true)}</div>
-    ` : `<p class="no-skill">No skills AI-verified yet. Use the Skill Assessment feature on the dashboard.</p>`}
-  </div>
-
-  <!-- ALL SKILLS -->
-  <div class="section">
-    <div class="sec-title"><span>Skills</span> Technical Skills (Resume-Extracted)</div>
-    ${allSkills.length > 0
-            ? `<div>${renderSkillRow(allSkills.filter(s => !verifiedSkills.some(v => v.toLowerCase() === s.toLowerCase())))}</div>
-           ${verifiedSkills.length > 0 ? `<p style="font-size:9px;color:#64748b;margin-top:6px;">Note: AI-verified skills shown in the section above are excluded here.</p>` : ''}`
-            : `<p class="no-skill">No skills extracted. Please upload a PDF resume to auto-populate skills.</p>`}
-  </div>
-
-  <!-- SIGNATURE -->
-  <div class="section">
-    <div class="sec-title"><span>Certification</span> Certification &amp; Signatures</div>
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:9.5px;color:#475569;line-height:1.6;margin-bottom:12px;">
-    This document certifies that <strong>${name}</strong> is a registered student on the Placement Tracker platform. 
-      The skill competency ratings herein are generated based on AI-assisted assessments conducted on the platform. 
-      This profile is valid for use in college placement drives, internship applications, and company onboarding processes.
-    </div>
-    <div class="sig-row">
-      <div class="sig-box"><div class="sig-line">Student Signature<br>${name}</div></div>
-    <div class="sig-box"><div class="sig-line">Placement Officer<br>Placement Tracker</div></div>
-      <div class="sig-box"><div class="sig-line">Date of Issue<br>${dateIssued}</div></div>
-    </div>
-  </div>
-
-  <!-- FOOTER -->
-  <div class="footer">
-    <div class="footer-left">
-    <div class="watermark">Placement Tracker — Placement Platform</div>
-      <div>This is a digitally generated document. Profile ID: ${profileId}</div>
-    <div>Verify authenticity at: placementtracker.platform/verify/${profileId}</div>
-    </div>
-    <div class="footer-right">
-      <div>Generated on ${dateIssued}</div>
-      <div>For official use — Placement &amp; Internship Drives</div>
-    </div>
-  </div>
-
-</div>
-</body>
-</html>`;
-
-    const opt = {
-        margin: 10,
-        filename: `${(u.full_name || u.name || 'Student').replace(/\s+/g, '_')}_Placement_Profile_${profileId}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-    };
-
+// ==========================================
+// INDUSTRIAL VISITS TAB
+// ==========================================
+async function loadStudentVisits() {
+    const grid = document.getElementById('studentVisitsList');
+    grid.innerHTML = '<div class="loading-state"><i class="fas fa-spinner fa-spin fa-2x"></i></div>';
     try {
-        // Pass HTML string directly — html2pdf renders it in its own iframe,
-        // which guarantees layout is complete and nothing is off-screen.
-        await html2pdf().set(opt).from(html, 'string').save();
-        showToast('Placement Profile downloaded successfully!', 'success', 4000);
-    } catch (err) {
-        console.error('PDF error:', err);
-        showToast('PDF generation failed. Please try again.', 'error');
+        const res = await authenticatedFetch('/visits');
+        const json = await safeJson(res);
+        const visits = Array.isArray(json.data) ? json.data : [];
+        if (!visits.length) {
+            grid.innerHTML = '<div class="empty-state"><i class="fas fa-industry" style="font-size:3rem;color:#cbd5e1;"></i><p>No industrial visits scheduled for this year yet.</p></div>';
+            return;
+        }
+
+        grid.innerHTML = visits.map(v => {
+            const reg = v.my_registration;
+            const isRegistered = reg && reg.rsvp_status === 'Registered';
+            const full = v.max_capacity != null && v.registered_count >= v.max_capacity;
+            const deadlinePassed = v.rsvp_deadline && new Date(v.rsvp_deadline) < new Date();
+            return `
+            <div class="job-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span class="tag">${escapeHtml(v.status)}</span>
+                    <span style="font-size:0.78rem;color:#64748b;">Seats: <b>${v.registered_count}${v.max_capacity ? '/' + v.max_capacity : ''}</b></span>
+                </div>
+                <div class="job-content">
+                    <div class="job-role">${escapeHtml(v.company_name)}</div>
+                    <div class="job-company">${escapeHtml(v.industry_domain || 'Industry Exposure')}</div>
+                    <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
+                        <div><i class="fas fa-calendar"></i> ${new Date(v.visit_date).toLocaleString('en-IN')}</div>
+                        <div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(v.venue)}</div>
+                        ${v.rsvp_deadline ? `<div><i class="fas fa-hourglass-end"></i> RSVP by ${new Date(v.rsvp_deadline).toLocaleString('en-IN')}</div>` : ''}
+                    </div>
+                    ${v.itinerary ? `<p style="font-size:0.8rem;color:#64748b;margin-bottom:10px;">${escapeHtml(v.itinerary)}</p>` : ''}
+                    ${isRegistered ? `<div style="margin-bottom:8px;"><span class="elig-pill elig-ok">Registered (Attendance: ${escapeHtml(reg.attendance_status)})</span></div>` : ''}
+                </div>
+                ${v.status === 'Scheduled' && !deadlinePassed ? (
+                    isRegistered
+                        ? `<button class="btn btn-outline" style="width:100%;justify-content:center;margin-top:auto;" onclick="cancelVisitRsvp('${v.id}')">Cancel RSVP</button>`
+                        : `<button class="btn btn-primary apply-btn" ${full ? 'disabled' : ''} onclick="rsvpVisit('${v.id}')">${full ? 'Capacity Full' : 'RSVP / Register'}</button>`
+                ) : `<button class="btn" disabled style="width:100%;justify-content:center;margin-top:auto;background:#e2e8f0;color:#64748b;">RSVP Closed</button>`}
+            </div>`;
+        }).join('');
+    } catch (_) {
+        grid.innerHTML = '<div class="empty-state" style="color:#ef4444;">Failed to load industrial visits.</div>';
+    }
+}
+
+async function rsvpVisit(visitId) {
+    try {
+        const res = await authenticatedFetch(`/visits/${visitId}/rsvp`, { method: 'POST' });
+        const json = await safeJson(res);
+        if (res.ok) {
+            showToast('RSVP confirmed!', 'success');
+            loadStudentVisits();
+        } else {
+            showToast(getErrorMessage(json, 'Could not RSVP.'), 'error');
+        }
+    } catch (_) {
+        showToast('Network error.', 'error');
+    }
+}
+
+async function cancelVisitRsvp(visitId) {
+    try {
+        const res = await authenticatedFetch(`/visits/${visitId}/rsvp`, { method: 'DELETE' });
+        const json = await safeJson(res);
+        if (res.ok) {
+            showToast('RSVP cancelled.', 'info');
+            loadStudentVisits();
+        } else {
+            showToast(getErrorMessage(json, 'Could not cancel RSVP.'), 'error');
+        }
+    } catch (_) {
+        showToast('Network error.', 'error');
     }
 }
 
@@ -1439,5 +1405,3 @@ function escapeHtml(text) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
-
-// Backward compat

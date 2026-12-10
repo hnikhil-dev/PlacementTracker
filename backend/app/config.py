@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse, parse_qs, unquote
 from dotenv import load_dotenv
 
 # Search for .env in current, root, and parent directories
@@ -22,52 +23,70 @@ if not env_loaded:
     print("INFO: No .env file found, using system environment variables.")
 
 # Database Configuration
-RAW_DB_URL = os.getenv("DATABASE_URL", "").strip('"').strip("'")
+RAW_DB_URL = os.getenv("DATABASE_URL", "").strip().strip('"').strip("'")
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "5432")
 DB_NAME = os.getenv("DB_NAME", "postgres")
 DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASS = os.getenv("DB_PASS", "")
+DB_SSLMODE = os.getenv("DB_SSLMODE", "")
 
-if RAW_DB_URL and RAW_DB_URL.startswith("postgresql://"):
+if RAW_DB_URL and (RAW_DB_URL.startswith("postgresql://") or RAW_DB_URL.startswith("postgres://")):
     try:
-        clean_url = RAW_DB_URL[len("postgresql://"):]
-        at_idx = clean_url.rfind("@")
-        if at_idx > 0:
-            creds = clean_url[:at_idx]
-            host_port_db = clean_url[at_idx + 1:]
-            if ":" in creds:
-                DB_USER, DB_PASS = creds.split(":", 1)
-            if "/" in host_port_db:
-                host_port, db = host_port_db.split("/", 1)
-                DB_NAME = db
-                if ":" in host_port:
-                    DB_HOST, DB_PORT = host_port.split(":", 1)
-                else:
-                    DB_HOST = host_port
-                    DB_PORT = "5432"
+        parsed = urlparse(RAW_DB_URL)
+        if parsed.hostname:
+            DB_HOST = parsed.hostname
+        if parsed.port:
+            DB_PORT = str(parsed.port)
+        if parsed.path and len(parsed.path) > 1:
+            DB_NAME = parsed.path.lstrip("/")
+        if parsed.username:
+            DB_USER = unquote(parsed.username)
+        if parsed.password is not None:
+            DB_PASS = unquote(parsed.password)
+        qs = parse_qs(parsed.query)
+        if "sslmode" in qs and qs["sslmode"]:
+            DB_SSLMODE = qs["sslmode"][0]
     except Exception as e:
         print(f"WARNING: Failed to parse DATABASE_URL: {e}")
 
 # Supabase Credentials
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip('"').strip("'")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip('"').strip("'")
-SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "resumes").strip('"').strip("'")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().strip('"').strip("'")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip().strip('"').strip("'")
+SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "resumes").strip().strip('"').strip("'")
 
 # Security / JWT
-JWT_SECRET = os.getenv("JWT_SECRET", "super_secret_random_string_min_32_characters_long_for_security").strip('"').strip("'")
+JWT_SECRET = os.getenv(
+    "JWT_SECRET",
+    "super_secret_random_string_min_32_characters_long_for_security"
+).strip().strip('"').strip("'")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_SECONDS = 7 * 24 * 60 * 60  # 7 days
 
 # Gemini AI API
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip('"').strip("'")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'")
 
 # Email Settings
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
-EMAIL_USER = os.getenv("EMAIL_USER", "")
-EMAIL_PASS = os.getenv("EMAIL_PASS", "")
+EMAIL_USER = os.getenv("EMAIL_USER", "").strip()
+EMAIL_PASS = os.getenv("EMAIL_PASS", "").strip()
 
-# Server
+# Server & CORS
 PORT = int(os.getenv("PORT", "8080"))
-APP_URL = os.getenv("APP_URL", f"http://localhost:{PORT}")
+APP_URL = os.getenv("APP_URL", f"http://localhost:{PORT}").strip().rstrip("/")
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "").strip()
+if _raw_origins:
+    ALLOWED_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+else:
+    ALLOWED_ORIGINS = [
+        f"http://localhost:{PORT}",
+        f"http://127.0.0.1:{PORT}",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        APP_URL,
+    ]

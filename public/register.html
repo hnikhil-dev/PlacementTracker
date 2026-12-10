@@ -8,7 +8,7 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="css/style.css">
 
     <style>
@@ -45,6 +45,18 @@
         .input-icon-wrap .form-input {
             padding-left: 42px;
         }
+
+        .reg-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        @media (max-width: 520px) {
+            .reg-grid-2 {
+                grid-template-columns: 1fr;
+            }
+        }
     </style>
 </head>
 
@@ -58,75 +70,112 @@
                 <i class="fas fa-graduation-cap"></i>
                 <span>Placement Tracker</span>
             </div>
-            <h2>Join thousands of students building great careers.</h2>
+            <h2>Official Campus Placement &amp; Career Portal.</h2>
             <ul class="auth-features">
-                <li><i class="fas fa-check-circle"></i> Create your official placement profile</li>
-                <li><i class="fas fa-check-circle"></i> Get AI-verified skill badges employers trust</li>
-                <li><i class="fas fa-check-circle"></i> Receive personalized job recommendations</li>
-                <li><i class="fas fa-check-circle"></i> Track your placement journey end-to-end</li>
+                <li><i class="fas fa-check-circle"></i> Exam Section verified academic records</li>
+                <li><i class="fas fa-check-circle"></i> Built-in ATS Resume Builder &amp; AI-verified skills</li>
+                <li><i class="fas fa-check-circle"></i> Eligibility scorecard, assessments &amp; training plans</li>
+                <li><i class="fas fa-check-circle"></i> Industrial visits &amp; live campus placement drives</li>
             </ul>
             <div class="auth-stat-row">
                 <div class="auth-stat-item">
-                    <span class="num">10K+</span>
-                    <span class="lbl">Students</span>
+                    <span class="num">All Depts</span>
+                    <span class="lbl">Academic Branches</span>
                 </div>
                 <div class="auth-stat-item">
-                    <span class="num">500+</span>
-                    <span class="lbl">Opportunities</span>
+                    <span class="num">Exam</span>
+                    <span class="lbl">Verified Marks</span>
                 </div>
                 <div class="auth-stat-item">
-                    <span class="num">200+</span>
-                    <span class="lbl">Companies</span>
+                    <span class="num">ATS</span>
+                    <span class="lbl">Resume Builder</span>
                 </div>
             </div>
         </div>
 
         <!-- ===== RIGHT FORM PANEL ===== -->
         <div class="auth-right-panel">
-            <div class="auth-card">
+            <div class="auth-card" style="max-width: 520px;">
 
-                <div class="auth-header">
+                <div class="auth-header" style="margin-bottom: 1.4rem;">
                     <div
-                        style="width:60px;height:60px;background:#eef7f0;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;font-size:1.6rem;color:#25a244;">
+                        style="width:56px;height:56px;background:#eef7f0;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 0.8rem;font-size:1.5rem;color:#25a244;">
                         <i class="fas fa-user-plus"></i>
                     </div>
-                    <h1>Create Account</h1>
-                    <p>Start your career journey with us today</p>
+                    <h1>Student Registration</h1>
+                    <p>Enrolls automatically into the active Academic Year</p>
                 </div>
 
                 <form id="registerForm" style="text-align: left;">
 
-                    <div class="form-group">
-                        <label class="form-label">Full Name</label>
-                        <div class="input-icon-wrap">
-                            <i class="fas fa-user"></i>
-                            <input type="text" id="regName" class="form-input" placeholder="John Doe" required>
+                    <div class="reg-grid-2">
+                        <div class="form-group">
+                            <label class="form-label">Full Name *</label>
+                            <div class="input-icon-wrap">
+                                <i class="fas fa-user"></i>
+                                <input type="text" id="regName" class="form-input" placeholder="Aarav Sharma" required>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Roll No / PRN</label>
+                            <div class="input-icon-wrap">
+                                <i class="fas fa-id-card"></i>
+                                <input type="text" id="regRollNo" class="form-input" placeholder="e.g. COMP2027-042">
+                            </div>
                         </div>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Email Address</label>
+                        <label class="form-label">College Email Address *</label>
                         <div class="input-icon-wrap">
                             <i class="fas fa-envelope"></i>
-                            <input type="email" id="regEmail" class="form-input" placeholder="student@college.edu"
-                                required>
+                            <input type="email" id="regEmail" class="form-input" placeholder="student@college.edu" required>
+                        </div>
+                    </div>
+
+                    <div class="reg-grid-2">
+                        <div class="form-group">
+                            <label class="form-label">Department / Branch *</label>
+                            <select id="regBranch" class="form-input" required>
+                                <option value="">Loading branches...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Current Study Year *</label>
+                            <select id="regStudyYear" class="form-input" required>
+                                <option value="1">1st Year</option>
+                                <option value="2">2nd Year</option>
+                                <option value="3">3rd Year</option>
+                                <option value="4" selected>4th Year (Final)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="reg-grid-2">
+                        <div class="form-group">
+                            <label class="form-label">Admission Type *</label>
+                            <select id="regAdmissionType" class="form-input" required>
+                                <option value="regular">Regular (10th + 12th)</option>
+                                <option value="dse">Direct Second Year (DSE / Diploma)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Passing Batch Year *</label>
+                            <input type="number" id="regBatchYear" class="form-input" value="2027" min="2020" max="2035" required>
                         </div>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Password</label>
+                        <label class="form-label">Password *</label>
                         <div class="input-icon-wrap">
                             <i class="fas fa-lock"></i>
-                            <input type="password" id="regPassword" class="form-input"
-                                placeholder="Minimum 6 characters" required>
+                            <input type="password" id="regPassword" class="form-input" placeholder="Minimum 6 characters" minlength="6" required>
                         </div>
                     </div>
 
-                    <input type="hidden" id="regRole" value="student">
-
                     <button type="submit" class="btn btn-primary"
-                        style="width:100%;justify-content:center;padding:0.85rem;font-size:0.95rem;margin-top:0.5rem;">
-                        <span id="regBtnText">Create Account</span>
+                        style="width:100%;justify-content:center;padding:0.85rem;font-size:0.95rem;margin-top:0.4rem;">
+                        <span id="regBtnText">Create Student Account</span>
                         <i id="regLoader" class="fas fa-circle-notch fa-spin hidden"></i>
                     </button>
 

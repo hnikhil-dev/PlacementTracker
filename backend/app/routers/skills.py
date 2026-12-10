@@ -10,46 +10,102 @@ from app.routers.internships import calculate_match_ratio
 logger = logging.getLogger("placement-tracker.routers.skills")
 router = APIRouter(prefix="/api/skills", tags=["skills"])
 
+
 class SubmitQuizRequest(BaseModel):
-    skill_name: str
-    score: int
-    passed: bool
+    session_id: str
+    answers: list[int]
+
+
+def grade_quiz_answers(questions: list[dict], answers: list[int]) -> tuple[int, int, bool]:
+    """Pure server-side quiz grader. Passing threshold: >= 4 out of 5 (or >= 80%)."""
+    total = len(questions)
+    if total == 0:
+        return 0, 0, False
+    score = 0
+    for idx, q in enumerate(questions):
+        selected = answers[idx] if idx < len(answers) else -1
+        if selected == q.get("correctIndex"):
+            score += 1
+    passed = score >= min(4, total) if total == 5 else (score / total) >= 0.8
+    return score, total, passed
+
+
+@router.get("/catalog")
+def get_skills_catalog(current_user: dict = Depends(get_current_user)):
+    with get_db() as cur:
+        cur.execute("SELECT name FROM public.skills ORDER BY name ASC;")
+        rows = cur.fetchall()
+    return {"status": "success", "data": [r["name"] for r in rows]}
+
 
 @router.post("/submit")
 def submit_quiz(
     req: SubmitQuizRequest,
-    current_user: dict = Depends(require_student)
+    current_user: dict = Depends(require_student),
 ):
+    try:
+        sess_uuid = str(uuid.UUID(req.session_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid quiz session_id.")
+
     now = datetime.datetime.now(datetime.timezone.utc)
-    new_id = uuid.uuid4()
 
     with get_db() as cur:
+        cur.execute("""
+            SELECT id, user_id, skill_name, questions, expires_at, submitted
+            FROM public.quiz_sessions
+            WHERE id = %s AND user_id = %s
+            FOR UPDATE;
+        """, (sess_uuid, current_user["id"]))
+        sess = cur.fetchone()
+        if not sess:
+            raise HTTPException(status_code=404, detail="Quiz session not found.")
+        if sess["submitted"]:
+            raise HTTPException(status_code=400, detail="This quiz session has already been submitted.")
+
+        expires_at = sess["expires_at"]
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=datetime.timezone.utc)
+        if now > expires_at:
+            raise HTTPException(status_code=400, detail="Quiz session has expired.")
+
+        questions = sess["questions"] if isinstance(sess["questions"], list) else []
+        score, total, passed = grade_quiz_answers(questions, req.answers)
+        clean_skill = sess["skill_name"].strip()
+
+        cur.execute("UPDATE public.quiz_sessions SET submitted = TRUE WHERE id = %s;", (sess_uuid,))
         cur.execute("""
             INSERT INTO public.quiz_attempts (id, user_id, skill_name, score, passed, attempted_at)
             VALUES (%s, %s, %s, %s, %s, %s);
-        """, (str(new_id), str(current_user["id"]), req.skill_name.strip(), req.score, req.passed, now))
+        """, (str(uuid.uuid4()), str(current_user["id"]), clean_skill, score, passed, now))
 
-    if not req.passed:
-        return {"message": "Quiz Failed. Try again later."}
+    if not passed:
+        return {
+            "passed": False,
+            "score": score,
+            "total": total,
+            "skill": clean_skill,
+            "message": f"You scored {score}/{total}. You need 4/5 to pass. Wait 24h before retrying.",
+        }
 
-    # If passed, add to verified_skills if not already present
     verified = list(current_user.get("verified_skills") or [])
-    clean_skill = req.skill_name.strip()
+    all_skills = list(current_user.get("skills") or [])
     if not any(v.lower() == clean_skill.lower() for v in verified):
         verified.append(clean_skill)
-        with get_db() as cur:
-            cur.execute("""
-                UPDATE public.users 
-                SET verified_skills = %s 
-                WHERE id = %s;
-            """, (verified, str(current_user["id"])))
-        current_user["verified_skills"] = verified
+    if not any(s.lower() == clean_skill.lower() for s in all_skills):
+        all_skills.append(clean_skill)
 
-    # Calculate match analytics
     with get_db() as cur:
         cur.execute("""
-            SELECT id, company_name, role_title, required_skills 
-            FROM public.internships;
+            UPDATE public.users
+            SET verified_skills = %s, skills = %s
+            WHERE id = %s;
+        """, (verified, all_skills, str(current_user["id"])))
+
+        cur.execute("""
+            SELECT id, company_name, role_title, required_skills
+            FROM public.internships
+            WHERE COALESCE(is_active, TRUE) = TRUE;
         """)
         all_jobs = cur.fetchall()
 
@@ -68,7 +124,6 @@ def submit_quiz(
             "isGood": m_info["isGoodMatch"]
         })
 
-    # Sort matches by percentage DESC
     matches.sort(key=lambda x: x["matchPercentage"], reverse=True)
     top_matches = [
         {
@@ -82,20 +137,22 @@ def submit_quiz(
         for m in matches if m["matchPercentage"] > 0
     ][:5]
 
-    perfect_matches = sum(1 for m in matches if m["isPerfect"])
-    good_matches = sum(1 for m in matches if m["isGood"])
-
     return {
+        "passed": True,
+        "score": score,
+        "total": total,
+        "skill": clean_skill,
         "message": "Skill Verified Successfully!",
         "verifiedSkill": clean_skill,
         "totalVerifiedSkills": len(verified),
         "topMatches": top_matches,
         "matchInfo": {
             "totalJobsAnalyzed": len(matches),
-            "perfectMatches": perfect_matches,
-            "goodMatches": good_matches
+            "perfectMatches": sum(1 for m in matches if m["isPerfect"]),
+            "goodMatches": sum(1 for m in matches if m["isGood"]),
         }
     }
+
 
 @router.get("/history")
 def get_quiz_history(current_user: dict = Depends(get_current_user)):

@@ -1,25 +1,100 @@
+import json
 import uuid
 import datetime
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from app.database import get_db, parse_skills
-from app.auth import get_current_user, require_admin, require_student
+from app.auth import require_admin, require_student
+from app.services.eligibility_service import (
+    get_active_academic_year,
+    resolve_academic_year,
+    get_year_policy,
+    get_student_academic_record,
+    get_student_offers_count,
+    get_student_assessment_summary,
+    evaluate_student_drive_eligibility,
+    log_audit,
+)
 
 logger = logging.getLogger("placement-tracker.routers.applications")
 router = APIRouter(prefix="/api", tags=["applications"])
 
+VALID_TRANSITIONS = {
+    "Applied": {"Shortlisted", "Offered", "Rejected"},
+    "Shortlisted": {"Offered", "Rejected"},
+    "Offered": {"Offer Declined / Revoked"},
+    "Rejected": set(),
+    "Offer Declined / Revoked": set(),
+}
+
+
 class ApplyRequest(BaseModel):
     company_id: str
+
 
 class UpdateStatusRequest(BaseModel):
     status: str
     reason: str | None = None
 
+
+def build_resume_snapshot(cur, user_id: str, academic_record: dict) -> dict:
+    """Capture a frozen snapshot of student marks, skills, and built resume at application time (Loophole 3.4)."""
+    cur.execute("""
+        SELECT full_name, email, skills, verified_skills
+        FROM public.users
+        WHERE id = %s;
+    """, (str(user_id),))
+    u = cur.fetchone() or {}
+
+    cur.execute("SELECT * FROM public.student_resumes WHERE user_id = %s;", (str(user_id),))
+    res = cur.fetchone()
+
+    resume_data = {}
+    if res:
+        resume_data = {
+            "headline": res.get("headline"),
+            "career_objective": res.get("career_objective"),
+            "phone": res.get("phone"),
+            "linkedin_url": res.get("linkedin_url"),
+            "github_url": res.get("github_url"),
+            "portfolio_url": res.get("portfolio_url"),
+            "projects": res.get("projects") or [],
+            "experience": res.get("experience") or [],
+            "certifications": res.get("certifications") or [],
+            "achievements": res.get("achievements") or [],
+            "selected_template": res.get("selected_template") or "ats-classic",
+        }
+
+    return {
+        "captured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "student_name": u.get("full_name"),
+        "email": u.get("email"),
+        "verified_skills": parse_skills(u.get("verified_skills")),
+        "self_reported_skills": parse_skills(u.get("skills"))[:15],
+        "academics": {
+            "branch_code": academic_record.get("branch_code"),
+            "branch_name": academic_record.get("branch_name"),
+            "study_year": academic_record.get("study_year"),
+            "is_dse": bool(academic_record.get("is_dse")),
+            "batch_year": academic_record.get("batch_year"),
+            "roll_number": academic_record.get("roll_number"),
+            "tenth_pct": float(academic_record["tenth_pct"]) if academic_record.get("tenth_pct") is not None else None,
+            "twelfth_pct": float(academic_record["twelfth_pct"]) if academic_record.get("twelfth_pct") is not None else None,
+            "diploma_pct": float(academic_record["diploma_pct"]) if academic_record.get("diploma_pct") is not None else None,
+            "aggregate_pct": float(academic_record["aggregate_pct"]) if academic_record.get("aggregate_pct") is not None else None,
+            "cgpa": float(academic_record["cgpa"]) if academic_record.get("cgpa") is not None else None,
+            "active_atkt_count": academic_record.get("active_atkt_count"),
+            "verification_status": academic_record.get("verification_status"),
+        },
+        "resume": resume_data,
+    }
+
+
 @router.post("/applications", status_code=status.HTTP_201_CREATED)
 def apply_internship(
     req: ApplyRequest,
-    current_user: dict = Depends(require_student)
+    current_user: dict = Depends(require_student),
 ):
     try:
         internship_id = uuid.UUID(req.company_id)
@@ -27,26 +102,56 @@ def apply_internship(
         raise HTTPException(status_code=400, detail="Invalid company_id format")
 
     with get_db() as cur:
-        # Check internship exists
-        cur.execute("SELECT id FROM public.internships WHERE id = %s;", (str(internship_id),))
-        if not cur.fetchone():
-            raise HTTPException(status_code=404, detail="Internship not found")
+        active_year = get_active_academic_year(cur)
 
-        # Check existing application
+        cur.execute("SELECT * FROM public.internships WHERE id = %s;", (str(internship_id),))
+        internship = cur.fetchone()
+        if not internship:
+            raise HTTPException(status_code=404, detail="Internship/drive not found")
+        if not internship.get("is_active", True):
+            raise HTTPException(status_code=400, detail="This drive is no longer accepting applications.")
+        if internship.get("academic_year_id") and str(internship["academic_year_id"]) != active_year["id"]:
+            raise HTTPException(status_code=400, detail="This drive does not belong to the active academic year.")
+        if internship.get("deadline") and internship["deadline"] < datetime.date.today():
+            raise HTTPException(status_code=400, detail="Application deadline has passed for this drive.")
+
+        # Lock student's academic record row FOR UPDATE to prevent race conditions (Loophole 1.1)
+        student_record = get_student_academic_record(
+            cur, current_user["id"], active_year["id"], lock_for_update=True
+        )
+        policy = get_year_policy(cur, active_year["id"])
+        offers_count = get_student_offers_count(cur, current_user["id"], active_year["id"])
+        assessment_summary = get_student_assessment_summary(cur, current_user["id"], active_year["id"])
+
+        elig = evaluate_student_drive_eligibility(
+            student_record=student_record,
+            policy=policy,
+            internship=dict(internship),
+            assessment_summary=assessment_summary,
+            offers_count=offers_count,
+            override=False,
+        )
+        if not elig["eligible"]:
+            raise HTTPException(status_code=400, detail="; ".join(elig["reasons"]))
+
+        # Check duplicate application
         cur.execute("""
-            SELECT id FROM public.applications 
+            SELECT id FROM public.applications
             WHERE user_id = %s AND internship_id = %s;
         """, (str(current_user["id"]), str(internship_id)))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="You have already applied to this internship!")
 
+        snapshot = build_resume_snapshot(cur, current_user["id"], student_record)
         new_id = uuid.uuid4()
         now = datetime.datetime.now(datetime.timezone.utc)
         cur.execute("""
-            INSERT INTO public.applications (id, user_id, internship_id, status, applied_at)
-            VALUES (%s, %s, %s, 'Applied', %s)
+            INSERT INTO public.applications (
+                id, user_id, internship_id, status, applied_at, resume_snapshot
+            )
+            VALUES (%s, %s, %s, 'Applied', %s, %s::jsonb)
             RETURNING id, user_id, internship_id, status, applied_at, ai_reason;
-        """, (str(new_id), str(current_user["id"]), str(internship_id), now))
+        """, (str(new_id), str(current_user["id"]), str(internship_id), now, json.dumps(snapshot, default=str)))
         saved = cur.fetchone()
 
     return {
@@ -61,17 +166,20 @@ def apply_internship(
         }
     }
 
+
 @router.get("/applications/my")
 def get_my_applications(current_user: dict = Depends(require_student)):
     with get_db() as cur:
+        active_year = get_active_academic_year(cur)
         cur.execute("""
             SELECT a.id, a.internship_id, a.status, a.applied_at, a.ai_reason,
+                   a.is_admin_override, a.override_reason,
                    i.company_name, i.role_title
             FROM public.applications a
             JOIN public.internships i ON a.internship_id = i.id
-            WHERE a.user_id = %s
+            WHERE a.user_id = %s AND i.academic_year_id = %s
             ORDER BY a.applied_at DESC;
-        """, (str(current_user["id"]),))
+        """, (str(current_user["id"]), active_year["id"]))
         rows = cur.fetchall()
 
     formatted = []
@@ -83,17 +191,21 @@ def get_my_applications(current_user: dict = Depends(require_student)):
             "status": r["status"],
             "applied_at": applied_str,
             "admin_reason": r.get("ai_reason") or "",
+            "is_admin_override": bool(r.get("is_admin_override")),
+            "override_reason": r.get("override_reason") or "",
             "company_name": r.get("company_name"),
             "role": r.get("role_title")
         })
 
     return {"status": "success", "data": formatted}
 
+
 @router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
 def withdraw_application(
     app_id: str,
-    current_user: dict = Depends(require_student)
+    current_user: dict = Depends(require_student),
 ):
+    """PRD 4.2 Withdrawal Lock: students can only withdraw when status == 'Applied'."""
     try:
         a_id = uuid.UUID(app_id)
     except ValueError:
@@ -101,30 +213,50 @@ def withdraw_application(
 
     with get_db() as cur:
         cur.execute("""
-            DELETE FROM public.applications 
+            SELECT id, status FROM public.applications
             WHERE id = %s AND user_id = %s
-            RETURNING id;
+            FOR UPDATE;
         """, (str(a_id), str(current_user["id"])))
-        deleted = cur.fetchone()
+        app_row = cur.fetchone()
 
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Application not found or unauthorized")
+        if not app_row:
+            raise HTTPException(status_code=404, detail="Application not found or unauthorized")
+
+        if app_row["status"] != "Applied":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot withdraw an application once status is '{app_row['status']}'."
+            )
+
+        cur.execute("DELETE FROM public.applications WHERE id = %s;", (str(a_id),))
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
+
 @router.get("/applications/admin-view")
-def get_admin_applications(current_user: dict = Depends(require_admin)):
+def get_admin_applications(
+    academic_year_id: str | None = Query(None),
+    current_user: dict = Depends(require_admin),
+):
     with get_db() as cur:
+        year = resolve_academic_year(cur, academic_year_id)
         cur.execute("""
-            SELECT a.id, a.status, a.applied_at, a.ai_reason,
+            SELECT a.id, a.user_id, a.status, a.applied_at, a.ai_reason,
+                   a.is_admin_override, a.override_reason, a.resume_snapshot,
                    u.full_name AS student_name, u.email AS student_email,
-                   u.resume_link, u.verified_skills,
-                   i.company_name, i.role_title, i.stipend, i.type
+                   u.verified_skills,
+                   i.company_name, i.role_title, i.stipend, i.type,
+                   sar.study_year, sar.aggregate_pct, sar.cgpa,
+                   b.code AS branch_code
             FROM public.applications a
             JOIN public.users u ON a.user_id = u.id
             JOIN public.internships i ON a.internship_id = i.id
+            LEFT JOIN public.student_academic_records sar
+                ON sar.user_id = u.id AND sar.academic_year_id = i.academic_year_id
+            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            WHERE i.academic_year_id = %s
             ORDER BY a.applied_at DESC;
-        """)
+        """, (year["id"],))
         rows = cur.fetchall()
 
     formatted = []
@@ -132,12 +264,19 @@ def get_admin_applications(current_user: dict = Depends(require_admin)):
         applied_str = r["applied_at"].isoformat() if r.get("applied_at") else None
         formatted.append({
             "id": str(r["id"]),
+            "user_id": str(r["user_id"]),
             "status": r["status"],
             "applied_at": applied_str,
             "admin_reason": r.get("ai_reason") or "",
+            "is_admin_override": bool(r.get("is_admin_override")),
+            "override_reason": r.get("override_reason") or "",
+            "has_resume_snapshot": bool(r.get("resume_snapshot")),
             "student_name": r.get("student_name"),
             "student_email": r.get("student_email"),
-            "resume_link": r.get("resume_link") or "",
+            "branch_code": r.get("branch_code") or "",
+            "study_year": r.get("study_year"),
+            "aggregate_pct": float(r["aggregate_pct"]) if r.get("aggregate_pct") is not None else None,
+            "cgpa": float(r["cgpa"]) if r.get("cgpa") is not None else None,
             "verified_skills": parse_skills(r.get("verified_skills")),
             "company_name": r.get("company_name"),
             "role_title": r.get("role_title"),
@@ -145,15 +284,16 @@ def get_admin_applications(current_user: dict = Depends(require_admin)):
             "type": r.get("type") or "Internship"
         })
 
-    return {"status": "success", "data": formatted}
+    return {"status": "success", "academic_year": year, "data": formatted}
+
 
 @router.put("/applications/{app_id}/status")
 def update_application_status(
     app_id: str,
     req: UpdateStatusRequest,
-    current_user: dict = Depends(require_admin)
+    current_user: dict = Depends(require_admin),
 ):
-    valid_statuses = ["Applied", "Shortlisted", "Offered", "Rejected"]
+    valid_statuses = ["Applied", "Shortlisted", "Offered", "Rejected", "Offer Declined / Revoked"]
     if req.status not in valid_statuses:
         raise HTTPException(
             status_code=400,
@@ -167,15 +307,62 @@ def update_application_status(
 
     with get_db() as cur:
         cur.execute("""
+            SELECT a.*, i.academic_year_id
+            FROM public.applications a
+            JOIN public.internships i ON i.id = a.internship_id
+            WHERE a.id = %s
+            FOR UPDATE OF a;
+        """, (str(a_id),))
+        app_row = cur.fetchone()
+        if not app_row:
+            raise HTTPException(status_code=404, detail="Application not found")
+
+        old_status = app_row["status"]
+        new_status = req.status
+        year_id = str(app_row["academic_year_id"]) if app_row.get("academic_year_id") else get_active_academic_year(cur)["id"]
+
+        if new_status == old_status:
+            raise HTTPException(status_code=400, detail=f"Application is already '{new_status}'.")
+
+        allowed_next = VALID_TRANSITIONS.get(old_status, set())
+        if new_status not in allowed_next:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid status transition from '{old_status}' to '{new_status}'."
+            )
+
+        if new_status == "Offer Declined / Revoked" and not (req.reason and req.reason.strip()):
+            raise HTTPException(
+                status_code=400,
+                detail="An Admin reason is required when marking an Offered application as 'Offer Declined / Revoked'."
+            )
+
+        # Lock student academic record FOR UPDATE before offer cap check (Loophole 1.1)
+        get_student_academic_record(cur, str(app_row["user_id"]), year_id, lock_for_update=True)
+
+        if new_status == "Offered":
+            policy = get_year_policy(cur, year_id)
+            max_offers = int(policy.get("max_offers_per_student") or 2)
+            offers_count = get_student_offers_count(cur, str(app_row["user_id"]), year_id)
+            if offers_count >= max_offers:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Student already holds {offers_count}/{max_offers} offers in this academic year. Cannot grant another offer."
+                )
+
+        cur.execute("""
             UPDATE public.applications
             SET status = %s, ai_reason = %s
             WHERE id = %s
             RETURNING id, user_id, internship_id, status, applied_at, ai_reason;
-        """, (req.status, req.reason or "", str(a_id)))
+        """, (new_status, (req.reason or "").strip(), str(a_id)))
         updated = cur.fetchone()
 
-    if not updated:
-        raise HTTPException(status_code=404, detail="Application not found")
+        log_audit(
+            cur, year_id, "application", str(a_id), "APPLICATION_STATUS_CHANGE",
+            {"status": old_status}, {"status": new_status}, str(current_user["id"]),
+            reason=(req.reason or "").strip() or None
+        )
 
     return {
         "status": "success",
@@ -188,14 +375,24 @@ def update_application_status(
         }
     }
 
+
 @router.get("/stats/dashboard")
 def get_dashboard_stats(current_user: dict = Depends(require_student)):
     with get_db() as cur:
+        active_year = get_active_academic_year(cur)
+        policy = get_year_policy(cur, active_year["id"])
+        record = get_student_academic_record(cur, current_user["id"], active_year["id"])
+
         cur.execute("""
-            SELECT status FROM public.applications 
-            WHERE user_id = %s;
-        """, (str(current_user["id"]),))
+            SELECT a.status
+            FROM public.applications a
+            JOIN public.internships i ON i.id = a.internship_id
+            WHERE a.user_id = %s AND i.academic_year_id = %s;
+        """, (str(current_user["id"]), active_year["id"]))
         apps = cur.fetchall()
+
+        cur.execute("SELECT id FROM public.student_resumes WHERE user_id = %s;", (current_user["id"],))
+        has_resume = bool(cur.fetchone())
 
     total = len(apps)
     shortlisted = sum(1 for a in apps if (a.get("status") or "").lower() == "shortlisted")
@@ -203,14 +400,19 @@ def get_dashboard_stats(current_user: dict = Depends(require_student)):
     rejected = sum(1 for a in apps if (a.get("status") or "").lower() == "rejected")
 
     verified_count = len(current_user.get("verified_skills") or [])
-    skills_count = len(current_user.get("skills") or [])
-    has_resume = bool(current_user.get("resume_link") and current_user["resume_link"].strip())
+    is_marks_verified = bool(record and record.get("verification_status") == "Verified" and record.get("marks_locked"))
+    consent_signed = bool(record and record.get("consent_signed"))
 
+    # Profile Strength out of 100:
+    # 25 pts Exam Verified + 20 pts Consent Signed + 25 pts In-Portal Resume Built + 30 pts Verified Skills (up to 5 skills * 6)
     profile_score = 0
+    if is_marks_verified:
+        profile_score += 25
+    if consent_signed:
+        profile_score += 20
     if has_resume:
-        profile_score += 30
-    profile_score += min(verified_count * 10, 40)
-    profile_score += min(skills_count * 2, 20)
+        profile_score += 25
+    profile_score += min(verified_count * 6, 30)
     profile_score = min(profile_score, 100)
 
     return {
@@ -219,8 +421,12 @@ def get_dashboard_stats(current_user: dict = Depends(require_student)):
             "total": total,
             "shortlisted": shortlisted,
             "offered": offered,
+            "maxOffers": int(policy.get("max_offers_per_student") or 2),
             "rejected": rejected,
             "verifiedSkills": verified_count,
-            "profileScore": profile_score
+            "profileScore": profile_score,
+            "marksVerified": is_marks_verified,
+            "consentSigned": consent_signed,
+            "hasResume": has_resume,
         }
     }

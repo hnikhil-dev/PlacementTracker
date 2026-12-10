@@ -7,700 +7,283 @@
     <title>Admin Panel – Placement Tracker</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
-        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        .admin-stat-bar {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 18px;
-            margin-bottom: 24px;
-        }
-
-        @media (max-width: 900px) {
-            .admin-stat-bar {
-                grid-template-columns: repeat(2, 1fr);
-            }
-        }
-
-        @media (max-width: 480px) {
-            .admin-stat-bar {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 10px;
-            }
-        }
-
+        .admin-stat-bar { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:20px; }
+        @media (max-width:900px) { .admin-stat-bar { grid-template-columns:repeat(2,1fr); } }
         .admin-stat {
-            background: #ffffff;
-            border-radius: 12px;
-            padding: 1.2rem 1.5rem;
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
-            border-left: 4px solid var(--primary);
-            display: flex;
-            align-items: center;
-            gap: 14px;
-            transition: box-shadow 0.2s, transform 0.2s;
-            border: 1px solid #e5e7eb;
+            background:var(--white); border-radius:12px; padding:1.1rem 1.4rem;
+            border:1px solid var(--border); border-left:4px solid var(--primary);
+            display:flex; align-items:center; gap:14px;
         }
-
-        .admin-stat:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+        .admin-stat .asi { width:42px; height:42px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+        .form-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; }
+        .form-grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+        @media (max-width:960px) { .form-grid-3, .form-grid-4 { grid-template-columns:1fr 1fr; } }
+        @media (max-width:600px) { .form-grid-3, .form-grid-4 { grid-template-columns:1fr; } }
+        .folder-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(270px,1fr)); gap:1.25rem; }
+        .year-folder-card {
+            background:var(--white); border:1.5px solid var(--border); border-radius:16px;
+            padding:1.4rem; cursor:pointer; transition:all 0.2s;
         }
-
-        .admin-stat .asi {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.1rem;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-        }
-
-        .admin-stat p {
-            margin: 0;
-            font-size: 0.8rem;
-            color: #64748b;
-        }
-
-        .admin-stat h3 {
-            margin: 0;
-            font-size: 1.5rem;
-            font-weight: 800;
-            color: #1e293b;
-            letter-spacing: -0.02em;
-        }
-
-        [data-theme="dark"] .admin-stat {
-            background: #1e293b;
-            border-color: #334155;
-        }
-
-        [data-theme="dark"] .admin-stat h3 {
-            color: #f1f5f9;
-        }
-
-        .form-grid-3 {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
-        }
-
-        @media (max-width: 900px) {
-            .form-grid-3 {
-                grid-template-columns: 1fr 1fr;
-            }
-        }
-
-        @media (max-width: 768px) {
-            .form-grid-3 {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        .offer-tag {
-            display: inline-block;
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-
-        .action-btn {
-            width: 34px;
-            height: 34px;
-            border: none;
-            border-radius: 10px;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-        }
-
-        .action-btn:hover {
-            transform: scale(1.15) translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-        }
-
-        .badge-applied {
-            background: linear-gradient(135deg, #eff6ff, #dbeafe);
-            color: #1e40af;
-            border: 1px solid rgba(59, 130, 246, 0.2);
-        }
-
-        .badge-shortlisted {
-            background: linear-gradient(135deg, #f0fdf4, #dcfce7);
-            color: #166534;
-            border: 1px solid rgba(34, 197, 94, 0.2);
-        }
-
-        .badge-offered {
-            background: linear-gradient(135deg, #fefce8, #fef3c7);
-            color: #92400e;
-            border: 1px solid rgba(245, 158, 11, 0.2);
-        }
-
-        .badge-rejected {
-            background: linear-gradient(135deg, #fef2f2, #fee2e2);
-            color: #991b1b;
-            border: 1px solid rgba(239, 68, 68, 0.2);
-        }
-
-        #toast-admin {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            z-index: 9999;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            pointer-events: none;
-        }
-
+        .year-folder-card:hover { transform:translateY(-3px); border-color:var(--primary); box-shadow:var(--shadow); }
+        .year-folder-card.active-year { border-left:5px solid var(--primary); }
+        .offer-tag { display:inline-block; padding:3px 10px; border-radius:20px; font-size:0.74rem; font-weight:600; }
+        .badge-applied { background:#dbeafe; color:#1e40af; }
+        .badge-shortlisted { background:#dcfce7; color:#166534; }
+        .badge-offered { background:#fef3c7; color:#92400e; }
+        .badge-rejected { background:#fee2e2; color:#991b1b; }
+        .action-btn { width:32px; height:32px; border:none; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+        #toast-admin { position:fixed; top:74px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
         .toast-item {
-            background: #ffffff;
-            border-radius: 10px;
-            padding: 12px 18px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            font-size: 0.9rem;
-            font-weight: 500;
-            animation: slideIn 0.3s ease;
-            pointer-events: all;
-            min-width: 280px;
-            border-left: 4px solid var(--primary);
-            border: 1px solid #e5e7eb;
+            background:var(--white); border-radius:10px; padding:12px 16px; box-shadow:var(--shadow-md);
+            display:flex; align-items:center; gap:10px; font-size:0.86rem; font-weight:500; pointer-events:all;
+            min-width:260px; border:1px solid var(--border); border-left:4px solid var(--primary);
         }
-
-        .toast-success {
-            border-left-color: #22c55e;
+        .toast-success { border-left-color:#22c55e; }
+        .toast-error { border-left-color:#ef4444; }
+        .podium-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+        @media (max-width:768px) { .podium-grid { grid-template-columns:1fr; } }
+        .podium-card { border-radius:16px; padding:1.4rem; text-align:center; border:1.5px solid var(--border); }
+        @media (min-width:769px) {
+            #adminSidebar { padding:0 0.75rem; gap:4px; overflow-x:auto; }
+            #adminSidebar .brand { margin-right:0.6rem; font-size:1rem; }
+            #adminSidebar .nav-item { padding:0 0.6rem; font-size:0.78rem; }
+            #adminSidebar .dark-toggle span { display:none; }
+            #adminSidebar .user-profile>div>div:first-child { display:none; }
         }
-
-        .toast-error {
-            border-left-color: #ef4444;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: separate;
-            border-spacing: 0;
-        }
-
-        th {
-            padding: 14px 16px;
-            font-size: 0.72rem;
-            font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            border-bottom: 2px solid #e2e8f0;
-            background: linear-gradient(180deg, #f8fafc, #f1f5f9);
-        }
-
-        td {
-            padding: 13px 16px;
-            border-bottom: 1px solid #f1f5f9;
-            vertical-align: middle;
-            font-size: 0.9rem;
-        }
-
-        tr:hover td {
-            background: rgba(37, 162, 68, 0.04);
-        }
-
-        .sidebar-header-sub {
-            font-size: 0.72rem;
-            color: #94a3b8;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            padding: 0 1.25rem;
-            margin: 8px 0 4px;
-        }
-
-        @media (min-width: 769px) {
-            #adminSidebar {
-                padding: 0 1rem;
-                gap: 8px;
-                overflow-x: auto;
-            }
-
-            #adminSidebar .brand {
-                margin-right: 1rem;
-                font-size: 1.1rem;
-            }
-
-            #adminSidebar .sidebar-header-sub {
-                display: none;
-            }
-
-            #adminSidebar .nav-links {
-                flex: 1 1 auto;
-                min-width: max-content;
-            }
-
-            #adminSidebar .nav-item {
-                padding: 0 0.75rem;
-                font-size: 0.82rem;
-            }
-
-            #adminSidebar .dark-toggle {
-                margin: 0 0.25rem;
-                padding: 6px 8px;
-            }
-
-            #adminSidebar .dark-toggle span {
-                display: none;
-            }
-
-            #adminSidebar .user-profile {
-                border-left: none;
-                padding-left: 0;
-                gap: 6px;
-            }
-
-            #adminSidebar .user-avatar {
-                width: 32px;
-                height: 32px;
-                font-size: 0.75rem;
-            }
-
-            #adminSidebar .user-profile>div>div:first-child {
-                display: none;
-            }
-
-            #adminSidebar .user-profile>div>div:last-child {
-                font-size: 0.78rem !important;
-                white-space: nowrap;
-            }
-        }
-
-        /* ===== RANKING STYLES ===== */
-        .ranking-podium {
-            margin-bottom: 0;
-        }
-
-        .podium-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            margin-bottom: 0;
-        }
-
-        @media (max-width: 768px) {
-            .podium-grid {
-                grid-template-columns: 1fr;
-                gap: 14px;
-            }
-        }
-
-        .podium-card {
-            border-radius: 20px;
-            padding: 1.8rem 1.5rem;
-            text-align: center;
-            position: relative;
-            transition: transform 0.3s, box-shadow 0.3s;
-            overflow: hidden;
-        }
-
-        .podium-card:hover {
-            transform: translateY(-6px) scale(1.02);
-        }
-
-        .podium-gold {
-            animation: goldGlow 3s ease-in-out infinite alternate;
-        }
-
-        @keyframes goldGlow {
-            0% {
-                box-shadow: 0 8px 32px rgba(245, 158, 11, 0.25);
-            }
-
-            100% {
-                box-shadow: 0 12px 48px rgba(245, 158, 11, 0.45);
-            }
-        }
-
-        .podium-medal {
-            font-size: 2.2rem;
-            margin-bottom: 10px;
-            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
-        }
-
-        .podium-avatar {
-            width: 60px;
-            height: 60px;
-            border-radius: 50%;
-            color: white;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.2rem;
-            font-weight: 700;
-            margin: 0 auto 10px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        }
-
-        .podium-name {
-            font-size: 1.05rem;
-            font-weight: 700;
-            color: #1e293b;
-            margin: 0 0 4px;
-        }
-
-        .podium-dept {
-            font-size: 0.8rem;
-            color: #64748b;
-            margin: 0 0 12px;
-        }
-
-        .podium-score {
-            font-size: 2rem;
-            font-weight: 800;
-            color: #1e293b;
-            margin-bottom: 10px;
-            line-height: 1;
-        }
-
-        .podium-score::after {
-            content: ' pts';
-            font-size: 0.7rem;
-            font-weight: 600;
-            color: #64748b;
-        }
-
-        .podium-stats-row {
-            display: flex;
-            justify-content: center;
-            gap: 16px;
-            font-size: 0.8rem;
-            color: #475569;
-            margin-bottom: 8px;
-        }
-
-        .podium-stats-row i {
-            margin-right: 3px;
-        }
-
-        .podium-verified {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            background: rgba(59, 130, 246, 0.12);
-            color: #2563eb;
-            font-size: 0.72rem;
-            font-weight: 600;
-            padding: 3px 10px;
-            border-radius: 12px;
-            margin-top: 6px;
-        }
-
-        .rank-medal {
-            font-size: 1.3rem;
-        }
-
-        .rank-number {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            background: #f1f5f9;
-            color: #64748b;
-            font-size: 0.82rem;
-            font-weight: 700;
-        }
-
-        .ranking-row.top-rank td {
-            background: #fffbeb !important;
-        }
-
-        .ranking-avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            color: white;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.75rem;
-            font-weight: 700;
-            flex-shrink: 0;
-        }
-
-        .cgpa-badge {
-            display: inline-block;
-            padding: 3px 10px;
-            border-radius: 20px;
-            font-size: 0.82rem;
-            font-weight: 700;
-        }
-
-        .cgpa-high {
-            background: #dcfce7;
-            color: #166534;
-        }
-
-        .cgpa-mid {
-            background: #fef3c7;
-            color: #92400e;
-        }
-
-        .cgpa-low {
-            background: #fef2f2;
-            color: #991b1b;
-        }
-
-        .ranking-skill-pill {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 12px;
-            font-size: 0.7rem;
-            font-weight: 600;
-            background: #eff6ff;
-            color: #1e40af;
-            border: 1px solid #bfdbfe;
-        }
-
-        .ranking-skill-pill.more {
-            background: #f0fdf4;
-            color: #166534;
-            border-color: #bbf7d0;
-        }
-
-        .app-count-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            background: #eff6ff;
-            color: #1e40af;
-            font-size: 0.82rem;
-            font-weight: 700;
-        }
-
-        .offer-count-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            background: #f1f5f9;
-            color: #94a3b8;
-            font-size: 0.82rem;
-            font-weight: 700;
-        }
-
-        .offer-count-badge.has-offers {
-            background: #dcfce7;
-            color: #166534;
-        }
-
-        .ranking-score-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 5px 14px;
-            border-radius: 20px;
-            background: linear-gradient(135deg, #25a244, #1a7a32);
-            color: white;
-            font-size: 0.85rem;
-            font-weight: 700;
-            box-shadow: 0 2px 8px rgba(37, 162, 68, 0.3);
-        }
-
-        [data-theme="dark"] .podium-name {
-            color: #f1f5f9;
-        }
-
-        [data-theme="dark"] .podium-score {
-            color: #f1f5f9;
-        }
-
-        [data-theme="dark"] .rank-number {
-            background: #334155;
-            color: #94a3b8;
-        }
-
-        [data-theme="dark"] .ranking-row.top-rank td {
-            background: #1c1917 !important;
-        }
-
-        [data-theme="dark"] .ranking-skill-pill {
-            background: #1e3a5f;
-            color: #93c5fd;
-            border-color: #1e40af;
-        }
-
-        [data-theme="dark"] .cgpa-high {
-            background: #14532d;
-            color: #86efac;
-        }
-
-        [data-theme="dark"] .cgpa-mid {
-            background: #451a03;
-            color: #fcd34d;
-        }
-
-        [data-theme="dark"] .cgpa-low {
-            background: #450a0a;
-            color: #fca5a5;
-        }
-
-        [data-theme="dark"] .app-count-badge {
-            background: #172554;
-            color: #93c5fd;
-        }
-
-        [data-theme="dark"] .offer-count-badge {
-            background: #334155;
-            color: #64748b;
-        }
-
-        [data-theme="dark"] .offer-count-badge.has-offers {
-            background: #14532d;
-            color: #86efac;
-        }
+        .csv-err-list { max-height:180px; overflow-y:auto; background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; padding:10px; margin-top:10px; font-size:0.8rem; color:#991b1b; }
     </style>
 </head>
 
 <body>
-
-    <!-- Toast Container -->
     <div id="toast-admin" aria-live="polite" aria-atomic="true"></div>
 
-    <!-- ====== MOBILE TOPBAR ====== -->
     <div class="mobile-topbar">
-        <button class="hamburger-btn" onclick="toggleAdminSidebar()" aria-label="Open menu">
-            <i class="fas fa-bars"></i>
-        </button>
-        <div class="brand">
-            <i class="fas fa-shield-halved"></i>
-            <span>Admin</span>
-        </div>
-        <button class="hamburger-btn" onclick="logout()" aria-label="Logout" title="Logout">
-            <i class="fas fa-sign-out-alt"></i>
-        </button>
+        <button class="hamburger-btn" onclick="toggleAdminSidebar()"><i class="fas fa-bars"></i></button>
+        <div class="brand"><i class="fas fa-shield-halved"></i><span>Admin</span></div>
+        <button class="hamburger-btn" onclick="logout()"><i class="fas fa-sign-out-alt"></i></button>
     </div>
 
-    <!-- ====== SIDEBAR OVERLAY (mobile) ====== -->
     <div class="sidebar-overlay" id="adminSidebarOverlay" onclick="closeAdminSidebar()"></div>
 
     <div class="dashboard-container">
-        <!-- ===== SIDEBAR ===== -->
         <aside class="sidebar" id="adminSidebar">
-            <button class="sidebar-close-btn" onclick="closeAdminSidebar()" aria-label="Close menu">
-                <i class="fas fa-times"></i>
-            </button>
+            <button class="sidebar-close-btn" onclick="closeAdminSidebar()"><i class="fas fa-times"></i></button>
             <div class="brand">
                 <i class="fas fa-shield-halved"></i>
-                <span>Placement Tracker <span style="color:var(--primary)">Admin</span></span>
+                <span>T&amp;P <span style="color:var(--primary)">Admin</span></span>
             </div>
-
-            <div class="sidebar-header-sub">Management</div>
             <ul class="nav-links">
-                <li class="nav-item active" onclick="switchTab('post-job')" title="Post Opportunity">
-                    <i class="fas fa-plus-circle"></i> Post
-                </li>
-                <li class="nav-item" onclick="switchTab('students')">
-                    <i class="fas fa-user-graduate"></i> Students
-                    <span class="nav-badge" id="studentBadge">0</span>
-                </li>
-                <li class="nav-item" onclick="switchTab('apply-student')" title="Apply for Student">
-                    <i class="fas fa-file-signature"></i> Apply
-                </li>
-                <li class="nav-item" onclick="switchTab('applicants')">
-                    <i class="fas fa-users"></i> Applicants
-                    <span class="nav-badge" id="totalBadge">0</span>
-                </li>
-                <li class="nav-item" onclick="switchTab('rankings')" title="Student Rankings">
-                    <i class="fas fa-ranking-star"></i> Rankings
-                    <span class="nav-badge" id="rankingBadge" style="background:#f59e0b;">0</span>
-                </li>
-                <li class="nav-item" onclick="switchTab('stats')">
-                    <i class="fas fa-chart-bar"></i> Analytics
-                </li>
+                <li class="nav-item active" id="anav-years" onclick="switchTab('years')"><i class="fas fa-folder-open"></i> Years</li>
+                <li class="nav-item" id="anav-students" onclick="switchTab('students')"><i class="fas fa-filter"></i> Students <span class="nav-badge" id="studentBadge">0</span></li>
+                <li class="nav-item" id="anav-post-job" onclick="switchTab('post-job')"><i class="fas fa-plus-circle"></i> Post Drive</li>
+                <li class="nav-item" id="anav-apply-student" onclick="switchTab('apply-student')"><i class="fas fa-file-signature"></i> Nominate</li>
+                <li class="nav-item" id="anav-applicants" onclick="switchTab('applicants')"><i class="fas fa-users"></i> Applicants <span class="nav-badge" id="totalBadge">0</span></li>
+                <li class="nav-item" id="anav-rankings" onclick="switchTab('rankings')"><i class="fas fa-ranking-star"></i> Rankings</li>
+                <li class="nav-item" id="anav-policies" onclick="switchTab('policies')"><i class="fas fa-sliders-h"></i> Policies</li>
+                <li class="nav-item" id="anav-assessments" onclick="switchTab('assessments')"><i class="fas fa-clipboard-check"></i> Assessments</li>
+                <li class="nav-item" id="anav-training" onclick="switchTab('training')"><i class="fas fa-chalkboard-teacher"></i> Training</li>
+                <li class="nav-item" id="anav-visits" onclick="switchTab('visits')"><i class="fas fa-industry"></i> Visits</li>
+                <li class="nav-item" id="anav-companies" onclick="switchTab('companies')"><i class="fas fa-building"></i> Companies</li>
+                <li class="nav-item" id="anav-stats" onclick="switchTab('stats')"><i class="fas fa-chart-bar"></i> Analytics</li>
             </ul>
-
-            <div class="sidebar-header-sub">Preferences</div>
             <div class="dark-toggle" onclick="adminToggleDark()">
-                <i class="fas fa-moon" id="darkIcon"></i>
-                <span id="darkLabel">Dark Mode</span>
+                <i class="fas fa-moon" id="darkIcon"></i><span id="darkLabel">Dark Mode</span>
             </div>
-
-            <div class="user-profile" style="margin-top:auto;">
+            <div class="user-profile">
                 <div class="user-avatar" style="background:linear-gradient(135deg,#ef4444,#dc2626);">A</div>
-                <div style="margin-left:10px;">
+                <div>
                     <div style="font-weight:600;">Placement Officer</div>
-                    <div style="font-size:0.8rem; color:#94a3b8; cursor:pointer;" onclick="logout()">
-                        <i class="fas fa-sign-out-alt"></i> Logout
-                    </div>
+                    <div style="font-size:0.78rem;color:#94a3b8;cursor:pointer;" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</div>
                 </div>
             </div>
         </aside>
 
-        <!-- ===== MAIN CONTENT ===== -->
         <main class="main-content">
+            <!-- Persistent Academic Year Breadcrumb Bar -->
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:1.25rem;flex-wrap:wrap;background:var(--white);padding:10px 14px;border-radius:12px;border:1px solid var(--border);">
+                <i class="fas fa-folder-tree" style="color:var(--primary);"></i>
+                <span style="font-size:0.86rem;font-weight:600;">Academic Year Workspace:</span>
+                <select id="globalYearSelect" class="filter-select" onchange="onGlobalYearChange()"></select>
+                <span id="globalActiveTag" class="tag hidden">Active for Students</span>
+                <button class="btn btn-outline" style="margin-left:auto;padding:6px 12px;font-size:0.8rem;" onclick="switchTab('years')">
+                    <i class="fas fa-folder-open"></i> Folder Directory &amp; Promotion
+                </button>
+            </div>
 
-            <!-- ========== TAB: POST JOB ========== -->
-            <div id="tab-post-job">
+            <!-- ========== TAB: ACADEMIC YEARS DIRECTORY ========== -->
+            <div id="tab-years">
                 <div class="header">
                     <div>
-                        <h1 style="font-size:1.6rem;">Post New Opportunity</h1>
-                        <p style="color:#64748b; font-size:0.9rem; margin:4px 0 0;">Broadcast jobs & internships to all
-                            students</p>
+                        <h1>Academic Year Folder Directory</h1>
+                        <p style="color:var(--text-muted);font-size:0.9rem;">Create academic years, switch active year for students, open any folder, or promote cohorts.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="btn btn-outline" onclick="openPromoteModal()"><i class="fas fa-level-up-alt"></i> Promote Cohort</button>
+                        <button class="btn btn-primary" onclick="openCreateYearModal()"><i class="fas fa-folder-plus"></i> New Academic Year</button>
+                    </div>
+                </div>
+                <div id="adminYearFoldersGrid" class="folder-grid"></div>
+            </div>
+
+            <!-- ========== TAB: STUDENTS & MULTI-CRITERIA FILTRATION ========== -->
+            <div id="tab-students" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Student Filtration &amp; Cohort Directory</h1>
+                        <p id="studentSubtitle" style="color:var(--text-muted);font-size:0.88rem;">Filter students by academics, branch, ATKT, consent, assessments, offers, or drive match.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="btn btn-outline" onclick="exportFilteredStudentsCsv()"><i class="fas fa-file-csv"></i> Export CSV</button>
+                        <button class="btn btn-primary" onclick="runStudentFilter()"><i class="fas fa-filter"></i> Apply Filters</button>
                     </div>
                 </div>
 
-                <div class="card" style="max-width:860px; border-top:4px solid var(--primary);">
+                <div class="card" style="margin-bottom:1.25rem;padding:1.2rem;">
+                    <div class="form-grid-4">
+                        <input type="text" id="fSearch" class="form-input" placeholder="Search name, email, roll no...">
+                        <select id="fBranch" class="filter-select"><option value="">All Branches</option></select>
+                        <select id="fStudyYear" class="filter-select">
+                            <option value="">All Study Years</option>
+                            <option value="1">1st Year</option><option value="2">2nd Year</option>
+                            <option value="3">3rd Year</option><option value="4">4th Year</option>
+                        </select>
+                        <select id="fDse" class="filter-select">
+                            <option value="">All Admission Types</option>
+                            <option value="regular">Regular (12th)</option>
+                            <option value="dse">DSE (Diploma)</option>
+                        </select>
+                        <input type="number" id="fMin10" step="0.1" class="form-input" placeholder="Min 10th %">
+                        <input type="number" id="fMin12" step="0.1" class="form-input" placeholder="Min 12th/Dip %">
+                        <input type="number" id="fMinAgg" step="0.1" class="form-input" placeholder="Min Aggregate %">
+                        <input type="number" id="fMinCgpa" step="0.1" class="form-input" placeholder="Min CGPA">
+                        <select id="fAtkt" class="filter-select">
+                            <option value="">All ATKT</option>
+                            <option value="zero">0 ATKT Only</option>
+                            <option value="carrying">Carrying ATKT</option>
+                        </select>
+                        <select id="fVerif" class="filter-select">
+                            <option value="">All Exam Status</option>
+                            <option value="Verified">Verified</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Rejected">Rejected</option>
+                        </select>
+                        <select id="fCareer" class="filter-select">
+                            <option value="">All Career Tracks</option>
+                            <option value="Placement">Placement</option>
+                            <option value="Higher Studies">Higher Studies</option>
+                            <option value="Startup">Startup</option>
+                            <option value="Already Employed">Already Employed</option>
+                        </select>
+                        <select id="fConsent" class="filter-select">
+                            <option value="">All Consent</option>
+                            <option value="signed">Consent Signed</option>
+                            <option value="unsigned">Unsigned</option>
+                        </select>
+                        <select id="fEnglish" class="filter-select">
+                            <option value="">All English Levels</option>
+                            <option value="Excellent">Excellent</option><option value="Good">Good</option>
+                            <option value="Average">Average</option><option value="Poor">Poor</option>
+                        </select>
+                        <select id="fAssess" class="filter-select">
+                            <option value="">All Assessment Status</option>
+                            <option value="qualified">Drive Qualified</option>
+                            <option value="needs_grooming">Needs Grooming</option>
+                            <option value="failed_mock">Failed Mock</option>
+                        </select>
+                        <select id="fOffers" class="filter-select">
+                            <option value="">All Offer Counts</option>
+                            <option value="0">0 Offers</option>
+                            <option value="1">1 Offer</option>
+                            <option value="2_maxed">2+ Maxed Out</option>
+                        </select>
+                        <select id="fMatchDrive" class="filter-select">
+                            <option value="">Preset: Match to Drive...</option>
+                        </select>
+                    </div>
+                    <div class="form-grid-3" style="margin-top:10px;">
+                        <input type="text" id="fSkills" class="form-input" placeholder="Required Verified Skills (comma-sep)">
+                        <input type="text" id="fLocation" class="form-input" placeholder="Preferred Location">
+                        <input type="number" id="fMaxPkg" step="0.5" class="form-input" placeholder="Max Expected Package (LPA)">
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center;">
+                        <button class="btn btn-outline" style="font-size:0.8rem;" onclick="resetStudentFilters()">Clear Filters</button>
+                        <span style="margin-left:auto;font-size:0.82rem;color:var(--text-muted);" id="selectedCountLabel">0 selected</span>
+                        <select id="bulkTargetSelect" class="filter-select" style="max-width:240px;">
+                            <option value="">-- Select Drive / Session / Visit --</option>
+                        </select>
+                        <button class="btn btn-outline" style="font-size:0.8rem;" onclick="bulkAction('drive')"><i class="fas fa-paper-plane"></i> Bulk Nominate Drive</button>
+                        <button class="btn btn-outline" style="font-size:0.8rem;" onclick="bulkAction('training')"><i class="fas fa-chalkboard"></i> Bulk Enroll Training</button>
+                        <button class="btn btn-outline" style="font-size:0.8rem;" onclick="bulkAction('visit')"><i class="fas fa-industry"></i> Bulk Assign Visit</button>
+                    </div>
+                </div>
+
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="selectAllStudents" onchange="toggleSelectAllStudents(this.checked)"></th>
+                                <th>Student</th>
+                                <th>Branch / Yr</th>
+                                <th>10th / 12th(Dip) / Agg / CGPA</th>
+                                <th>ATKT</th>
+                                <th>Exam Status</th>
+                                <th>Track / Consent</th>
+                                <th>Assessments</th>
+                                <th>Offers</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentList"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== TAB: POST JOB / DRIVE ========== -->
+            <div id="tab-post-job" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Post New Opportunity</h1>
+                        <p style="color:var(--text-muted);font-size:0.9rem;">Scoped to the selected Academic Year with per-drive eligibility rules.</p>
+                    </div>
+                </div>
+
+                <div class="card" style="max-width:920px; border-top:4px solid var(--primary);">
                     <form id="postJobForm" autocomplete="off">
-                        <!-- Row 1 -->
                         <div class="form-grid">
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-building"
-                                        style="margin-right:6px;color:var(--primary)"></i>Company Name *</label>
-                                <input type="text" id="jobCompany" class="form-input" placeholder="e.g. Google"
-                                    required>
+                                <label class="form-label">Select Existing Company (or enter below)</label>
+                                <select id="jobCompanySelect" class="form-input" onchange="onPostJobCompanySelect()">
+                                    <option value="">-- New / Custom Company --</option>
+                                </select>
                             </div>
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-user-tag"
-                                        style="margin-right:6px;color:var(--primary)"></i>Role Title *</label>
-                                <input type="text" id="jobRole" class="form-input" placeholder="e.g. SDE Intern"
-                                    required>
+                                <label class="form-label">Company Name *</label>
+                                <input type="text" id="jobCompany" class="form-input" placeholder="e.g. Google" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Role Title *</label>
+                                <input type="text" id="jobRole" class="form-input" placeholder="e.g. SDE Intern" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Package (Numeric LPA)</label>
+                                <input type="number" step="0.1" min="0" id="jobPackageLpa" class="form-input" placeholder="e.g. 8.5">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Stipend / CTC Display *</label>
+                                <input type="text" id="jobStipend" class="form-input" placeholder="e.g. ₹25,000/mo or 8.5 LPA" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Duration *</label>
+                                <input type="text" id="jobDuration" class="form-input" placeholder="e.g. 6 Months or Full-time" required>
                             </div>
                         </div>
 
-                        <!-- Row 2 -->
-                        <div class="form-grid">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-rupee-sign"
-                                        style="margin-right:6px;color:var(--primary)"></i>Stipend / Package *</label>
-                                <input type="text" id="jobStipend" class="form-input"
-                                    placeholder="e.g. ₹15,000/mo or 12 LPA" required>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-clock"
-                                        style="margin-right:6px;color:var(--primary)"></i>Duration *</label>
-                                <input type="text" id="jobDuration" class="form-input"
-                                    placeholder="e.g. 3 months or Full-time" required>
-                            </div>
-                        </div>
-
-                        <!-- Row 3 -->
                         <div class="form-grid-3">
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-laptop-house"
-                                        style="margin-right:6px;color:var(--primary)"></i>Mode *</label>
-                                <select id="jobMode" class="form-input filter-select" required>
+                                <label class="form-label">Mode *</label>
+                                <select id="jobMode" class="form-input" required>
                                     <option value="">-- Select --</option>
                                     <option value="Remote">Remote</option>
                                     <option value="On-site">On-site</option>
@@ -708,47 +291,84 @@
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-briefcase"
-                                        style="margin-right:6px;color:var(--primary)"></i>Type *</label>
-                                <select id="jobType" class="form-input filter-select" required>
+                                <label class="form-label">Type *</label>
+                                <select id="jobType" class="form-input" required>
                                     <option value="">-- Select --</option>
                                     <option value="Internship">Internship</option>
                                     <option value="Full-time">Full-time</option>
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-map-marker-alt"
-                                        style="margin-right:6px;color:var(--primary)"></i>Location</label>
-                                <input type="text" id="jobLocation" class="form-input" placeholder="e.g. Bangalore">
+                                <label class="form-label">Location</label>
+                                <input type="text" id="jobLocation" class="form-input" placeholder="e.g. Pune">
                             </div>
                         </div>
 
-                        <!-- Row 4 -->
                         <div class="form-grid">
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-code"
-                                        style="margin-right:6px;color:var(--primary)"></i>Required Skills
-                                    (comma-separated)</label>
-                                <input type="text" id="jobSkills" class="form-input"
-                                    placeholder="e.g. Python, React, SQL">
+                                <label class="form-label">Required Skills (comma-separated)</label>
+                                <input type="text" id="jobSkills" class="form-input" placeholder="e.g. Python, React, SQL">
                             </div>
                             <div class="form-group">
-                                <label class="form-label"><i class="fas fa-calendar-alt"
-                                        style="margin-right:6px;color:var(--primary)"></i>Application Deadline *</label>
+                                <label class="form-label">Application Deadline *</label>
                                 <input type="date" id="jobDeadline" class="form-input" required>
                             </div>
                         </div>
 
-                        <div style="display:flex; gap:12px; margin-top:8px;">
-                            <button type="submit" class="btn btn-primary"
-                                style="flex:1; justify-content:center; padding:1rem; font-size:0.95rem;">
-                                <i class="fas fa-paper-plane"></i> Publish Opportunity
-                            </button>
-                            <button type="button" class="btn btn-outline"
-                                onclick="document.getElementById('postJobForm').reset()" style="padding:1rem 1.5rem;">
-                                <i class="fas fa-redo"></i> Clear
-                            </button>
+                        <hr style="border:none;border-top:1px solid var(--border);margin:1rem 0;">
+                        <h3 style="font-size:0.98rem;margin-bottom:10px;">Per-Drive Eligibility Criteria</h3>
+                        <div class="form-grid-4">
+                            <div class="form-group"><label class="form-label">Min 10th %</label><input type="number" step="0.1" id="jobMin10" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Min 12th / Dip %</label><input type="number" step="0.1" id="jobMin12" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Min Aggregate %</label><input type="number" step="0.1" id="jobMinAgg" class="form-input" value="60"></div>
+                            <div class="form-group"><label class="form-label">Max Active ATKT</label><input type="number" min="0" id="jobMaxAtkt" class="form-input" value="0"></div>
                         </div>
+                        <div class="form-grid-3">
+                            <div class="form-group"><label class="form-label">Allowed Branches (codes, comma-sep)</label><input type="text" id="jobBranches" class="form-input" placeholder="Leave blank for all (e.g. COMP, IT)"></div>
+                            <div class="form-group"><label class="form-label">Allowed Study Years (e.g. 3,4)</label><input type="text" id="jobStudyYears" class="form-input" placeholder="Leave blank for all"></div>
+                            <div class="form-group"><label class="form-label">Allow DSE Students?</label><select id="jobAllowDse" class="form-input"><option value="true">Yes</option><option value="false">No</option></select></div>
+                        </div>
+                        <div class="form-grid">
+                            <div class="form-group"><label class="form-label">Higher Studies Override</label><select id="jobHsOverride" class="form-input"><option value="">Inherit Global Policy</option><option value="true">Allow</option><option value="false">Exclude</option></select></div>
+                            <div class="form-group"><label class="form-label">Startup Override</label><select id="jobStartupOverride" class="form-input"><option value="">Inherit Global Policy</option><option value="true">Allow</option><option value="false">Exclude</option></select></div>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.9rem;">
+                            <i class="fas fa-paper-plane"></i> Publish Opportunity
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- ========== TAB: NOMINATE / APPLY FOR STUDENT ========== -->
+            <div id="tab-apply-student" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Nominate / Apply for Student</h1>
+                        <p style="color:var(--text-muted);font-size:0.9rem;">Hard gates (Exam verification, consent, not employed, &lt; max offers) are never bypassed.</p>
+                    </div>
+                </div>
+                <div class="card" style="max-width:680px; border-top:4px solid var(--primary);">
+                    <form id="adminApplyForm" autocomplete="off">
+                        <div class="form-group">
+                            <label class="form-label">Select Student *</label>
+                            <select id="applyStudentSelect" class="form-input" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Select Opportunity *</label>
+                            <select id="applyInternshipSelect" class="form-input" required></select>
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:0.88rem;">
+                            <input type="checkbox" id="applyOverrideCheck" onchange="document.getElementById('applyOverrideReasonWrap').classList.toggle('hidden', !this.checked)">
+                            Override soft drive criteria (CGPA/ATKT/branch/assessment cutoffs)
+                        </label>
+                        <div class="form-group hidden" id="applyOverrideReasonWrap">
+                            <label class="form-label">Override Justification *</label>
+                            <input type="text" id="applyOverrideReason" class="form-input" placeholder="e.g. Approved by HOD for exceptional project portfolio">
+                        </div>
+                        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:0.9rem;">
+                            <i class="fas fa-file-signature"></i> Submit Nomination
+                        </button>
                     </form>
                 </div>
             </div>
@@ -757,126 +377,31 @@
             <div id="tab-applicants" class="hidden">
                 <div class="header">
                     <div>
-                        <h1 style="font-size:1.6rem;">Student Applications</h1>
-                        <p style="color:#64748b; font-size:0.9rem; margin:4px 0 0;" id="appSubtitle">Loading...</p>
+                        <h1>Student Applications</h1>
+                        <p id="appSubtitle" style="color:var(--text-muted);font-size:0.9rem;">Loading...</p>
                     </div>
-                    <div style="display:flex; gap:10px;">
-                        <input type="text" id="adminSearch" class="form-input search-input"
-                            style="width:220px; padding:10px 14px;" placeholder="Search student / role...">
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <input type="text" id="adminSearch" class="form-input" style="width:210px;" placeholder="Search student / role...">
                         <select id="adminStatusFilter" class="filter-select" onchange="filterAdminApps()">
                             <option value="">All Statuses</option>
                             <option value="Applied">Applied</option>
                             <option value="Shortlisted">Shortlisted</option>
                             <option value="Offered">Offered</option>
                             <option value="Rejected">Rejected</option>
+                            <option value="Offer Declined / Revoked">Offer Declined / Revoked</option>
                         </select>
-                        <button class="btn btn-outline" onclick="loadAllApplications()">
-                            <i class="fas fa-sync"></i> Refresh
-                        </button>
+                        <button class="btn btn-outline" onclick="loadAllApplications()"><i class="fas fa-sync"></i> Refresh</button>
                     </div>
                 </div>
-
-                <div class="card">
+                <div class="card" style="padding:0;overflow-x:auto;">
                     <table>
                         <thead>
                             <tr>
-                                <th>#</th>
-                                <th>Student</th>
-                                <th>Company</th>
-                                <th>Role</th>
-                                <th>Applied On</th>
-                                <th>Status</th>
-                                <th>Actions</th>
+                                <th>#</th><th>Student</th><th>Branch / Agg</th><th>Company</th><th>Role</th><th>Applied</th><th>Status</th><th>Actions</th>
                             </tr>
                         </thead>
-                        <tbody id="adminAppList">
-                            <tr>
-                                <td colspan="7" style="text-align:center; padding:3rem; color:#94a3b8;">
-                                    <i class="fas fa-spinner fa-spin fa-2x"></i>
-                                </td>
-                            </tr>
-                        </tbody>
+                        <tbody id="adminAppList"></tbody>
                     </table>
-                </div>
-            </div>
-
-            <!-- ========== TAB: STUDENTS ========== -->
-            <div id="tab-students" class="hidden">
-                <div class="header">
-                    <div>
-                        <h1 style="font-size:1.6rem;">Student Management</h1>
-                        <p style="color:#64748b; font-size:0.9rem; margin:4px 0 0;" id="studentSubtitle">Grant or revoke
-                            the College Verified badge for students</p>
-                    </div>
-                    <div style="display:flex; gap:10px;">
-                        <input type="text" id="studentSearch" class="form-input search-input"
-                            style="width:220px; padding:10px 14px;" placeholder="Search by name/email...">
-                        <button class="btn btn-outline" onclick="loadStudents()">
-                            <i class="fas fa-sync"></i> Refresh
-                        </button>
-                    </div>
-                </div>
-                <div class="card">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                <th>Student</th>
-                                <th>Email</th>
-                                <th>Batch</th>
-                                <th>Verified Skills</th>
-                                <th>College Badge</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="studentList">
-                            <tr>
-                                <td colspan="7" style="text-align:center;padding:3rem;color:#94a3b8;">
-                                    <i class="fas fa-spinner fa-spin fa-2x"></i>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- ========== TAB: APPLY FOR STUDENT ========== -->
-            <div id="tab-apply-student" class="hidden">
-                <div class="header">
-                    <div>
-                        <h1 style="font-size:1.6rem;">Apply for Student</h1>
-                        <p style="color:#64748b; font-size:0.9rem; margin:4px 0 0;">Manually register a student's
-                            application for an internship or job</p>
-                    </div>
-                </div>
-                <div class="card" style="max-width:660px; border-top:4px solid var(--primary);">
-                    <form id="adminApplyForm" autocomplete="off">
-                        <div class="form-group">
-                            <label class="form-label"><i class="fas fa-user-graduate"
-                                    style="margin-right:6px;color:var(--primary)"></i>Select Student *</label>
-                            <select id="applyStudentSelect" class="form-input filter-select" required>
-                                <option value="">-- Loading students... --</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label"><i class="fas fa-briefcase"
-                                    style="margin-right:6px;color:var(--primary)"></i>Select Internship / Job *</label>
-                            <select id="applyInternshipSelect" class="form-input filter-select" required>
-                                <option value="">-- Loading opportunities... --</option>
-                            </select>
-                        </div>
-                        <div style="display:flex; gap:12px; margin-top:8px;">
-                            <button type="submit" class="btn btn-primary"
-                                style="flex:1; justify-content:center; padding:1rem; font-size:0.95rem;">
-                                <i class="fas fa-file-signature"></i> Submit Application
-                            </button>
-                            <button type="button" class="btn btn-outline"
-                                onclick="document.getElementById('adminApplyForm').reset()"
-                                style="padding:1rem 1.5rem;">
-                                <i class="fas fa-redo"></i> Clear
-                            </button>
-                        </div>
-                    </form>
                 </div>
             </div>
 
@@ -884,157 +409,358 @@
             <div id="tab-rankings" class="hidden">
                 <div class="header">
                     <div>
-                        <h1 style="font-size:1.6rem;"><i class="fas fa-ranking-star"
-                                style="color:#f59e0b;margin-right:8px;"></i>Student Ranking Board</h1>
-                        <p style="color:#64748b; font-size:0.9rem; margin:4px 0 0;" id="rankingSubtitle">Composite
-                            score: CGPA × 10 + Verified Skills × 8 + Offers × 25 + Shortlists × 10 + Applications × 2
-                        </p>
+                        <h1>Student Ranking Board</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;">Year-scoped composite score using Policy Ranking Weights + Assessment Scores.</p>
                     </div>
-                    <div style="display:flex; gap:10px; align-items:center;">
-                        <select id="rankDeptFilter" class="filter-select" onchange="filterRankings()">
-                            <option value="">All Departments</option>
-                        </select>
-                        <select id="rankBatchFilter" class="filter-select" onchange="filterRankings()">
-                            <option value="">All Batches</option>
-                        </select>
-                        <button class="btn btn-outline" onclick="loadRankings()">
-                            <i class="fas fa-sync"></i> Refresh
-                        </button>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <select id="rankDeptFilter" class="filter-select" onchange="filterRankings()"><option value="">All Branches</option></select>
+                        <select id="rankBatchFilter" class="filter-select" onchange="filterRankings()"><option value="">All Batches</option></select>
+                        <button class="btn btn-outline" onclick="loadRankings()"><i class="fas fa-sync"></i> Refresh</button>
                     </div>
                 </div>
-
-                <!-- Top 3 Podium -->
-                <div id="rankingPodium" class="ranking-podium"></div>
-
-                <!-- Full Ranking Table -->
-                <div class="card" style="margin-top:1.5rem;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                        <h3 style="font-size:1rem; color:#64748b;"><i class="fas fa-list-ol"
-                                style="margin-right:8px;"></i>Complete Ranking List</h3>
-                        <input type="text" id="rankSearch" class="form-input search-input"
-                            style="width:220px; padding:10px 14px;" placeholder="Search student..."
-                            oninput="filterRankings()">
+                <div id="rankingPodium" style="margin-bottom:1.5rem;"></div>
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <div style="padding:1rem;display:flex;justify-content:space-between;align-items:center;">
+                        <h3>Complete Ranking List</h3>
+                        <input type="text" id="rankSearch" class="form-input" style="width:220px;" placeholder="Search student..." oninput="filterRankings()">
                     </div>
-                    <div style="overflow-x:auto;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Rank</th>
-                                    <th>Student</th>
-                                    <th>Department</th>
-                                    <th>CGPA</th>
-                                    <th>Verified Skills</th>
-                                    <th>Applications</th>
-                                    <th>Offers</th>
-                                    <th>Score</th>
-                                </tr>
-                            </thead>
-                            <tbody id="rankingList">
-                                <tr>
-                                    <td colspan="8" style="text-align:center;padding:3rem;color:#94a3b8;"><i
-                                            class="fas fa-spinner fa-spin fa-2x"></i></td>
-                                </tr>
-                            </tbody>
-                        </table>
+                    <table>
+                        <thead>
+                            <tr><th>Rank</th><th>Student</th><th>Branch</th><th>CGPA</th><th>Skills</th><th>Mock %</th><th>Lang %</th><th>Apt %</th><th>Offers</th><th>Score</th></tr>
+                        </thead>
+                        <tbody id="rankingList"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== TAB: POLICIES, RUBRICS, BRANCHES & EXAM ACCOUNTS ========== -->
+            <div id="tab-policies" class="hidden">
+                <div class="header"><h1>Placement Policies, Rubrics, Branches &amp; Staff</h1></div>
+
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:12px;">Global Placement Policy (Selected Academic Year)</h3>
+                    <form id="policyForm">
+                        <div class="form-grid-4">
+                            <div class="form-group"><label class="form-label">Min Aggregate %</label><input type="number" step="0.1" id="polMinAgg" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Max Active ATKT</label><input type="number" min="0" id="polMaxAtkt" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Max Offers / Student</label><input type="number" min="1" id="polMaxOffers" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Aptitude Frequency</label>
+                                <select id="polAptFreq" class="form-input"><option value="Weekly">Weekly</option><option value="Bi-weekly">Bi-weekly</option><option value="Monthly">Monthly</option><option value="Custom">Custom</option></select>
+                            </div>
+                            <div class="form-group"><label class="form-label">Min Mock Interview %</label><input type="number" step="0.1" id="polMinMock" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Min Language %</label><input type="number" step="0.1" id="polMinLang" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Min Aptitude Avg %</label><input type="number" step="0.1" id="polMinApt" class="form-input"></div>
+                        </div>
+                        <div style="display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;">
+                            <label><input type="checkbox" id="polAllowHs"> Allow Higher Studies Track</label>
+                            <label><input type="checkbox" id="polAllowStartup"> Allow Startup Track</label>
+                            <label><input type="checkbox" id="polReqMock"> Require Mock Interview Pass</label>
+                            <label><input type="checkbox" id="polReqLang"> Require Language Pass</label>
+                            <label><input type="checkbox" id="polReqApt"> Require Aptitude Pass</label>
+                            <label><input type="checkbox" id="polWaiveUnsched"> Waive Grooming Gate if No Session Held</label>
+                        </div>
+                        <h4 style="margin:12px 0 8px;font-size:0.9rem;">Ranking Weights</h4>
+                        <div class="form-grid-4">
+                            <div class="form-group"><label class="form-label">CGPA Weight</label><input type="number" step="0.1" id="rwCgpa" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Verified Skill Wt</label><input type="number" step="0.1" id="rwSkills" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Mock Interview Wt</label><input type="number" step="0.1" id="rwMock" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Language Wt</label><input type="number" step="0.1" id="rwLang" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Aptitude Avg Wt</label><input type="number" step="0.1" id="rwApt" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Offers Wt</label><input type="number" step="0.1" id="rwOffers" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Shortlisted Wt</label><input type="number" step="0.1" id="rwShort" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Apps / Verified Wt</label><input type="number" step="0.1" id="rwApps" class="form-input"></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Policy &amp; Weights</button>
+                    </form>
+                </div>
+
+                <div class="form-grid">
+                    <!-- Branches Manager -->
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Academic Branches</h3>
+                        <form id="branchCreateForm" style="display:flex;gap:8px;margin-bottom:12px;">
+                            <input type="text" id="newBranchCode" class="form-input" style="max-width:110px;" placeholder="Code" required>
+                            <input type="text" id="newBranchName" class="form-input" placeholder="Full Branch Name" required>
+                            <button type="submit" class="btn btn-primary">Add</button>
+                        </form>
+                        <div id="adminBranchesList" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+                    </div>
+
+                    <!-- Exam Section Account Creator -->
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Provision Exam Section Officer</h3>
+                        <form id="createExamUserForm">
+                            <div class="form-group"><input type="text" id="examNewName" class="form-input" placeholder="Officer Full Name" required></div>
+                            <div class="form-group"><input type="email" id="examNewEmail" class="form-input" placeholder="exam.officer@college.edu" required></div>
+                            <div class="form-group"><input type="password" id="examNewPass" class="form-input" placeholder="Initial Password (min 6 chars)" minlength="6" required></div>
+                            <button type="submit" class="btn btn-primary"><i class="fas fa-user-shield"></i> Create Exam Officer</button>
+                        </form>
                     </div>
                 </div>
             </div>
 
-            <!-- ========== TAB: ANALYTICS ========== -->
-            <div id="tab-stats" class="hidden">
+            <!-- ========== TAB: ASSESSMENTS ========== -->
+            <div id="tab-assessments" class="hidden">
                 <div class="header">
-                    <h1 style="font-size:1.6rem;">Analytics Overview</h1>
+                    <div>
+                        <h1>Assessments &amp; Rubrics</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;">Record Mock Interviews, Post-Training Tests, Language &amp; Aptitude scores or import CSV.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="openAssessCsvModal()"><i class="fas fa-file-csv"></i> Import Scores CSV</button>
                 </div>
-                <div class="admin-stat-bar" id="analyticsCards">
-                    <div class="admin-stat">
-                        <div class="asi" style="background:#eff6ff; color:#1e40af;"><i class="fas fa-users"></i></div>
-                        <div>
-                            <p>Total Applications</p>
-                            <h3 id="sTotal">—</h3>
-                        </div>
+
+                <div class="form-grid" style="margin-bottom:1.5rem;">
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Record Assessment Score</h3>
+                        <form id="recordAssessmentForm">
+                            <div class="form-group"><label class="form-label">Student *</label><select id="assStudentSelect" class="form-input" required></select></div>
+                            <div class="form-grid">
+                                <div class="form-group"><label class="form-label">Assessment Type *</label>
+                                    <select id="assTypeSelect" class="form-input" onchange="renderAssessmentFormInputs()">
+                                        <option value="Mock Interview">Mock Interview</option>
+                                        <option value="Post-Training Interview Test">Post-Training Interview Test</option>
+                                        <option value="Language & Soft-Skills">Language &amp; Soft-Skills</option>
+                                        <option value="Aptitude Mock Test">Aptitude Mock Test</option>
+                                    </select>
+                                </div>
+                                <div class="form-group"><label class="form-label">Round Label</label><input type="text" id="assRoundLabel" class="form-input" placeholder="e.g. Round 1 / Oct Test"></div>
+                            </div>
+                            <div id="assDynamicFields"></div>
+                            <div class="form-grid">
+                                <div class="form-group"><label class="form-label">Conducted On</label><input type="date" id="assDate" class="form-input"></div>
+                                <div class="form-group"><label class="form-label">Remarks</label><input type="text" id="assRemarks" class="form-input"></div>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Save Assessment</button>
+                        </form>
                     </div>
-                    <div class="admin-stat">
-                        <div class="asi" style="background:#f0fdf4; color:#166534;"><i class="fas fa-check-circle"></i>
+
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Configure Interview Rubric</h3>
+                        <div class="form-grid">
+                            <div class="form-group"><label class="form-label">Rubric Type</label>
+                                <select id="rubricTypeSelect" class="form-input" onchange="renderRubricEditor()">
+                                    <option value="Mock Interview">Mock Interview</option>
+                                    <option value="Post-Training Interview Test">Post-Training Interview Test</option>
+                                </select>
+                            </div>
+                            <div class="form-group"><label class="form-label">Qualifying %</label><input type="number" step="0.5" id="rubricQualPct" class="form-input" value="60"></div>
                         </div>
-                        <div>
-                            <p>Shortlisted</p>
-                            <h3 id="sShortlisted">—</h3>
-                        </div>
-                    </div>
-                    <div class="admin-stat">
-                        <div class="asi" style="background:#fefce8; color:#92400e;"><i class="fas fa-trophy"></i></div>
-                        <div>
-                            <p>Offered</p>
-                            <h3 id="sOffered">—</h3>
-                        </div>
-                    </div>
-                    <div class="admin-stat">
-                        <div class="asi" style="background:#fef2f2; color:#991b1b;"><i class="fas fa-times-circle"></i>
-                        </div>
-                        <div>
-                            <p>Rejected</p>
-                            <h3 id="sRejected">—</h3>
+                        <div id="rubricParamsEditor"></div>
+                        <div style="display:flex;gap:8px;margin-top:10px;">
+                            <button type="button" class="btn btn-outline" onclick="addRubricParam()">+ Add Parameter</button>
+                            <button type="button" class="btn btn-primary" onclick="saveRubric()">Save Rubric</button>
                         </div>
                     </div>
                 </div>
-                <div class="card" style="margin-top:0;">
-                    <h3 style="margin-bottom:16px; font-size:1rem; color:#64748b;">
-                        <i class="fas fa-chart-pie" style="margin-right:8px;"></i>Status Breakdown
-                    </h3>
-                    <div id="statusBreakdown" style="display:flex; gap:10px; flex-wrap:wrap;"></div>
+
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Student</th><th>Type</th><th>Round</th><th>Score</th><th>%</th><th>Passed</th><th>Date</th></tr></thead>
+                        <tbody id="adminAssessList"></tbody>
+                    </table>
                 </div>
             </div>
 
+            <!-- ========== TAB: TRAINING & NEEDS ========== -->
+            <div id="tab-training" class="hidden">
+                <div class="header"><h1>Training Needs &amp; Remediation Sessions</h1></div>
+                <div class="form-grid" style="margin-bottom:1.5rem;">
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Schedule Training Session</h3>
+                        <form id="createTrainingForm">
+                            <div class="form-group"><label class="form-label">Title *</label><input type="text" id="trTitle" class="form-input" placeholder="e.g. Interview & Grooming Bootcamp" required></div>
+                            <div class="form-grid">
+                                <div class="form-group"><label class="form-label">Category *</label>
+                                    <select id="trCategory" class="form-input">
+                                        <option value="Interview & Grooming">Interview &amp; Grooming</option>
+                                        <option value="English & Soft-Skills">English &amp; Soft-Skills</option>
+                                        <option value="Aptitude">Aptitude</option>
+                                        <option value="Technical">Technical</option>
+                                    </select>
+                                </div>
+                                <div class="form-group"><label class="form-label">Trainer</label><input type="text" id="trTrainer" class="form-input"></div>
+                                <div class="form-group"><label class="form-label">Schedule</label><input type="datetime-local" id="trDate" class="form-input"></div>
+                                <div class="form-group"><label class="form-label">Venue</label><input type="text" id="trVenue" class="form-input"></div>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Create Session</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Auto-Identified Cohort Needs (<span id="needsCount">0</span>)</h3>
+                        <div id="cohortNeedsList" style="max-height:290px;overflow-y:auto;"></div>
+                    </div>
+                </div>
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Title</th><th>Category</th><th>Schedule</th><th>Enrolled / Completed</th><th>Status</th><th>Actions</th></tr></thead>
+                        <tbody id="adminSessionsList"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== TAB: INDUSTRIAL VISITS ========== -->
+            <div id="tab-visits" class="hidden">
+                <div class="header"><h1>Industrial Visits &amp; Attendance</h1></div>
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:10px;">Schedule Industrial Visit</h3>
+                    <form id="createVisitForm">
+                        <div class="form-grid-3">
+                            <div class="form-group"><label class="form-label">Company *</label><input type="text" id="visCompany" class="form-input" required></div>
+                            <div class="form-group"><label class="form-label">Industry Domain</label><input type="text" id="visDomain" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Venue *</label><input type="text" id="visVenue" class="form-input" required></div>
+                            <div class="form-group"><label class="form-label">Visit Date/Time *</label><input type="datetime-local" id="visDate" class="form-input" required></div>
+                            <div class="form-group"><label class="form-label">RSVP Deadline</label><input type="datetime-local" id="visDeadline" class="form-input"></div>
+                            <div class="form-group"><label class="form-label">Max Capacity</label><input type="number" min="1" id="visCap" class="form-input" placeholder="e.g. 60"></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Schedule Visit</button>
+                    </form>
+                </div>
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Company</th><th>Visit Date</th><th>Venue</th><th>Seats</th><th>Status</th><th>Actions</th></tr></thead>
+                        <tbody id="adminVisitsList"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== TAB: COMPANIES & COMMUNICATION LOGS ========== -->
+            <div id="tab-companies" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Companies Directory &amp; Communication Logs</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;">Global company CRM with year-tagged chronological communication history.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="exportCommsCsv()"><i class="fas fa-file-csv"></i> Export Comms CSV</button>
+                </div>
+                <div class="form-grid" style="margin-bottom:1.5rem;">
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Add Company</h3>
+                        <form id="createCompanyForm">
+                            <div class="form-grid">
+                                <div class="form-group"><input type="text" id="compName" class="form-input" placeholder="Company Name *" required></div>
+                                <div class="form-group"><input type="text" id="compIndustry" class="form-input" placeholder="Industry"></div>
+                                <div class="form-group"><input type="text" id="compLocation" class="form-input" placeholder="Location"></div>
+                                <div class="form-group"><select id="compRelStatus" class="form-input"><option value="Active">Active</option><option value="Prospect">Prospect</option><option value="Outreach">Outreach</option><option value="MoU Signed">MoU Signed</option><option value="On Hold">On Hold</option></select></div>
+                                <div class="form-group"><input type="text" id="compHrName" class="form-input" placeholder="HR Contact Name"></div>
+                                <div class="form-group"><input type="email" id="compHrEmail" class="form-input" placeholder="HR Email"></div>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Save Company</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h3 style="margin-bottom:10px;">Log Communication</h3>
+                        <form id="createCommForm">
+                            <div class="form-grid">
+                                <div class="form-group"><select id="commCompanySelect" class="form-input" required></select></div>
+                                <div class="form-group"><select id="commChannel" class="form-input"><option value="Email">Email</option><option value="Phone Call">Phone Call</option><option value="Meeting">Meeting</option><option value="Campus Visit">Campus Visit</option><option value="MoU / Document">MoU / Document</option></select></div>
+                            </div>
+                            <div class="form-group"><input type="text" id="commSubject" class="form-input" placeholder="Subject *" required></div>
+                            <div class="form-group"><textarea id="commSummary" rows="2" class="form-input" placeholder="Summary / Next Steps *" required></textarea></div>
+                            <button type="submit" class="btn btn-primary">Add Communication Log</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <table>
+                        <thead><tr><th>Company</th><th>Industry / Location</th><th>HR Contact</th><th>Status</th><th>Drives / Logs</th><th>Action</th></tr></thead>
+                        <tbody id="adminCompaniesList"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========== TAB: ANALYTICS & AUDIT LOGS ========== -->
+            <div id="tab-stats" class="hidden">
+                <div class="header"><h1>Analytics &amp; Audit Trail</h1></div>
+                <div class="admin-stat-bar">
+                    <div class="admin-stat"><div class="asi" style="background:#eff6ff;color:#1e40af;"><i class="fas fa-users"></i></div><div><p>Applications</p><h3 id="sTotal">—</h3></div></div>
+                    <div class="admin-stat"><div class="asi" style="background:#f0fdf4;color:#166534;"><i class="fas fa-check-circle"></i></div><div><p>Shortlisted</p><h3 id="sShortlisted">—</h3></div></div>
+                    <div class="admin-stat"><div class="asi" style="background:#fefce8;color:#92400e;"><i class="fas fa-trophy"></i></div><div><p>Offered</p><h3 id="sOffered">—</h3></div></div>
+                    <div class="admin-stat"><div class="asi" style="background:#fef2f2;color:#991b1b;"><i class="fas fa-times-circle"></i></div><div><p>Rejected</p><h3 id="sRejected">—</h3></div></div>
+                </div>
+                <div class="card" style="margin-bottom:1.5rem;">
+                    <h3 style="margin-bottom:12px;">Status Breakdown</h3>
+                    <div id="statusBreakdown" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+                </div>
+                <div class="card" style="padding:0;overflow-x:auto;">
+                    <div style="padding:1rem;font-weight:700;">Recent Audit Logs (Marks Locks, Overrides, Policy &amp; Offer Changes)</div>
+                    <table>
+                        <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Reason / Details</th></tr></thead>
+                        <tbody id="auditLogsBody"></tbody>
+                    </table>
+                </div>
+            </div>
         </main>
     </div>
 
-    <!-- ===== STATUS REASON MODAL ===== -->
-    <div id="statusReasonModal" class="hidden" style="
-        position:fixed; inset:0; background:rgba(15,23,42,0.55);
-        display:flex; align-items:center; justify-content:center; z-index:9000;
-        animation:fadeIn 0.2s ease;">
-        <div style="
-            background:var(--card-bg,#fff); border-radius:20px;
-            padding:2rem 2.2rem; width:100%; max-width:460px;
-            box-shadow:0 20px 60px rgba(0,0,0,0.25); position:relative;">
-
-            <!-- Close -->
-            <button onclick="closeStatusModal()" style="
-                position:absolute; top:14px; right:16px;
-                background:none; border:none; font-size:1.3rem; cursor:pointer;
-                color:#94a3b8; line-height:1;">&#x2715;</button>
-
-            <!-- Icon + Title -->
-            <div style="display:flex; align-items:center; gap:12px; margin-bottom:1rem;">
-                <div style="width:42px; height:42px; border-radius:12px; background:#eff6ff;
-                    display:flex; align-items:center; justify-content:center; color:#1e40af; font-size:1.1rem;">
-                    <i class="fas fa-comment-alt"></i>
-                </div>
-                <div>
-                    <h3 id="statusModalTitle" style="margin:0; font-size:1.05rem; font-weight:700; color:#1e293b;">
-                        Change Status</h3>
-                    <span id="statusModalBadge"></span>
-                </div>
+    <!-- MODALS -->
+    <div id="statusReasonModal" class="modal hidden">
+        <div class="modal-content" style="max-width:460px;">
+            <button onclick="closeStatusModal()" class="close-btn">&#x2715;</button>
+            <h3 id="statusModalTitle" style="margin-bottom:8px;">Change Status</h3>
+            <span id="statusModalBadge"></span>
+            <p style="color:var(--text-muted);font-size:0.85rem;margin:10px 0;">Provide feedback or reason (required when revoking/declining an offer).</p>
+            <textarea id="statusReasonText" rows="3" class="form-input" placeholder="Enter reason..."></textarea>
+            <div style="display:flex;gap:10px;margin-top:12px;">
+                <button onclick="closeStatusModal()" class="btn btn-outline" style="flex:1;justify-content:center;">Cancel</button>
+                <button onclick="confirmStatusUpdate()" class="btn btn-primary" style="flex:2;justify-content:center;">Confirm Update</button>
             </div>
+        </div>
+    </div>
 
-            <p style="color:#64748b; font-size:0.88rem; margin:0 0 12px;">
-                Optionally provide a reason — the student will see this message.
-            </p>
+    <!-- Generic Detail / Resume / Comms / Enrollment / Attendance Modal -->
+    <div id="genericAdminModal" class="modal hidden">
+        <div class="modal-content" style="max-width:740px;">
+            <button onclick="document.getElementById('genericAdminModal').classList.add('hidden')" class="close-btn">&#x2715;</button>
+            <h2 id="genericModalTitle" style="margin-bottom:12px;">Details</h2>
+            <div id="genericModalBody"></div>
+        </div>
+    </div>
 
-            <textarea id="statusReasonText" rows="3" placeholder="e.g. Strong technical skills, invited for next round…"
-                style="width:100%; box-sizing:border-box; border:1.5px solid #e2e8f0; border-radius:10px;
-                    padding:10px 14px; font-size:0.9rem; font-family:inherit; resize:vertical;
-                    color:#1e293b; outline:none; transition:border 0.2s;"
-                onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='#e2e8f0'"></textarea>
+    <!-- Create Academic Year Modal -->
+    <div id="createYearModal" class="modal hidden">
+        <div class="modal-content" style="max-width:440px;">
+            <button onclick="document.getElementById('createYearModal').classList.add('hidden')" class="close-btn">&#x2715;</button>
+            <h3 style="margin-bottom:12px;">Create Academic Year</h3>
+            <form id="createYearForm">
+                <div class="form-group"><label class="form-label">Label (e.g. 2027-28) *</label><input type="text" id="newYrLabel" class="form-input" required></div>
+                <div class="form-grid">
+                    <div class="form-group"><label class="form-label">Start Date</label><input type="date" id="newYrStart" class="form-input"></div>
+                    <div class="form-group"><label class="form-label">End Date</label><input type="date" id="newYrEnd" class="form-input"></div>
+                </div>
+                <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;"><input type="checkbox" id="newYrActive"> Set as Active Academic Year for Students</label>
+                <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Create Academic Year</button>
+            </form>
+        </div>
+    </div>
 
-            <div style="display:flex; gap:10px; margin-top:14px;">
-                <button onclick="closeStatusModal()" class="btn btn-outline" style="flex:1; justify-content:center;">
-                    Cancel
-                </button>
-                <button onclick="confirmStatusUpdate()" class="btn btn-primary" style="flex:2; justify-content:center;">
-                    <i class="fas fa-check"></i> Confirm Update
-                </button>
-            </div>
+    <!-- Promote Cohort Modal -->
+    <div id="promoteModal" class="modal hidden">
+        <div class="modal-content" style="max-width:500px;">
+            <button onclick="document.getElementById('promoteModal').classList.add('hidden')" class="close-btn">&#x2715;</button>
+            <h3 style="margin-bottom:10px;">Cohort Promotion Wizard (1st → 2nd → 3rd → 4th)</h3>
+            <form id="promoteForm">
+                <div class="form-group"><label class="form-label">Source Academic Year *</label><select id="promSource" class="form-input" required></select></div>
+                <div class="form-group"><label class="form-label">Target Academic Year *</label><select id="promTarget" class="form-input" required></select></div>
+                <div class="form-group"><label class="form-label">4th-Year Final Students Handling *</label>
+                    <select id="promFourthMode" class="form-input">
+                        <option value="graduated">Mark as Graduated / Archived (Recommended)</option>
+                        <option value="carry_over">Carry Over Unplaced Spillover at 4th Year</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Run Cohort Promotion</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Assessments CSV Modal -->
+    <div id="assessCsvModal" class="modal hidden">
+        <div class="modal-content" style="max-width:560px;">
+            <button onclick="document.getElementById('assessCsvModal').classList.add('hidden')" class="close-btn">&#x2715;</button>
+            <h3 style="margin-bottom:8px;">Import Offline Assessment Scores (CSV)</h3>
+            <p style="font-size:0.83rem;color:var(--text-muted);margin-bottom:10px;">Headers: <code>email, assessment_type, round_label, score_obtained, max_score, conducted_on, remarks</code></p>
+            <input type="file" id="assessCsvFile" accept=".csv" class="form-input" style="margin-bottom:12px;">
+            <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="uploadAssessCsv()">Validate &amp; Import</button>
+            <div id="assessCsvErrors" class="csv-err-list hidden"></div>
         </div>
     </div>
 
@@ -1042,24 +768,17 @@
     <script src="js/admin.js"></script>
     <script>
         function toggleAdminSidebar() {
-            const sidebar = document.getElementById('adminSidebar');
-            const overlay = document.getElementById('adminSidebarOverlay');
-            sidebar.classList.toggle('open');
-            overlay.classList.toggle('open');
-            document.body.style.overflow = sidebar.classList.contains('open') ? 'hidden' : '';
+            const s = document.getElementById('adminSidebar');
+            const o = document.getElementById('adminSidebarOverlay');
+            s.classList.toggle('open'); o.classList.toggle('open');
         }
         function closeAdminSidebar() {
-            const sidebar = document.getElementById('adminSidebar');
-            const overlay = document.getElementById('adminSidebarOverlay');
-            sidebar.classList.remove('open');
-            overlay.classList.remove('open');
-            document.body.style.overflow = '';
+            const s = document.getElementById('adminSidebar');
+            const o = document.getElementById('adminSidebarOverlay');
+            s.classList.remove('open'); o.classList.remove('open');
         }
-        // Close sidebar on nav item click (mobile UX)
         document.querySelectorAll('.nav-item').forEach(item => {
-            item.addEventListener('click', () => {
-                if (window.innerWidth <= 768) closeAdminSidebar();
-            });
+            item.addEventListener('click', () => { if (window.innerWidth <= 768) closeAdminSidebar(); });
         });
     </script>
 </body>
