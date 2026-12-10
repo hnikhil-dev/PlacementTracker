@@ -1,13 +1,13 @@
 import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import ALLOWED_ORIGINS
-from app.database import init_db_pool, close_db_pool
+from app.database import init_db_pool, close_db_pool, get_db
 from app.init_db import auto_init_database
 from app.routers import (
     auth,
@@ -24,6 +24,7 @@ from app.routers import (
     training,
     visits,
     companies,
+    notifications,
 )
 
 logging.basicConfig(
@@ -76,7 +77,19 @@ app.include_router(assessments.router)
 app.include_router(training.router)
 app.include_router(visits.router)
 app.include_router(companies.router)
+app.include_router(notifications.router)
 app.include_router(admin.router)
+
+
+@app.get("/api/health", tags=["system"])
+def health_check():
+    try:
+        with get_db() as cur:
+            cur.execute("SELECT 1 AS ok;")
+            row = cur.fetchone()
+        return {"status": "ok", "database": "connected" if row else "unknown", "version": "3.0.0"}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {e}")
 
 # Locate public directory
 base_dir = Path(__file__).resolve().parent.parent.parent

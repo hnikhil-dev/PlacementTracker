@@ -37,6 +37,14 @@ def log_audit(
     ))
 
 
+def create_notification(cur, user_id: str, title: str, message: str, category: str = "General"):
+    """Insert an in-app notification for a student inside the active DB transaction."""
+    cur.execute("""
+        INSERT INTO public.notifications (user_id, title, message, category)
+        VALUES (%s, %s, %s, %s);
+    """, (str(user_id), title[:180], message, category[:40]))
+
+
 def get_active_academic_year(cur) -> dict:
     cur.execute("""
         SELECT id, label, start_date, end_date, is_active, created_at
@@ -151,7 +159,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
     rubrics = {r["assessment_type"]: float(r["qualifying_pct"]) for r in cur.fetchall()}
     post_training_qualifying = rubrics.get("Post-Training Interview Test", 60.0)
 
-    # CTE aggregating all assessments in one pass
+    # Single-pass CTE aggregating all assessment counts & latest scores without correlated subqueries
     cur.execute(f"""
         WITH ranked AS (
             SELECT
@@ -171,15 +179,16 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
             WHERE ar.academic_year_id = %s
             {user_filter}
         ),
-        apt_stats AS (
+        type_counts AS (
             SELECT
                 ar.user_id,
-                COALESCE(ROUND(AVG(ar.percentage), 2), 0) AS aptitude_avg,
-                COUNT(*) AS aptitude_count
+                COUNT(CASE WHEN ar.assessment_type = 'Mock Interview' THEN 1 END) AS mock_count,
+                COUNT(CASE WHEN ar.assessment_type = 'Language & Soft-Skills' THEN 1 END) AS language_count,
+                COUNT(CASE WHEN ar.assessment_type = 'Aptitude Mock Test' THEN 1 END) AS aptitude_count,
+                COALESCE(ROUND(AVG(CASE WHEN ar.assessment_type = 'Aptitude Mock Test' THEN ar.percentage END), 2), 0) AS aptitude_avg
             FROM public.assessment_records ar
             WHERE ar.academic_year_id = %s
-              AND ar.assessment_type = 'Aptitude Mock Test'
-              {user_filter}
+            {user_filter}
             GROUP BY ar.user_id
         ),
         grooming_comp AS (
@@ -199,28 +208,28 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
             mock.passed AS mock_passed,
             mock.parameter_scores AS mock_params,
             mock.rubric_snapshot AS mock_rubric,
-            COALESCE((SELECT COUNT(*) FROM public.assessment_records r WHERE r.user_id = u.id AND r.academic_year_id = %s AND r.assessment_type = 'Mock Interview'), 0) AS mock_count,
+            COALESCE(tc.mock_count, 0) AS mock_count,
             post.percentage AS post_training_pct,
             post.passed AS post_training_passed,
             post.created_at AS post_training_at,
             lang.percentage AS language_pct,
             lang.passed AS language_passed,
-            COALESCE((SELECT COUNT(*) FROM public.assessment_records r WHERE r.user_id = u.id AND r.academic_year_id = %s AND r.assessment_type = 'Language & Soft-Skills'), 0) AS language_count,
-            COALESCE(apt.aptitude_avg, 0) AS aptitude_avg,
-            COALESCE(apt.aptitude_count, 0) AS aptitude_count,
+            COALESCE(tc.language_count, 0) AS language_count,
+            COALESCE(tc.aptitude_avg, 0) AS aptitude_avg,
+            COALESCE(tc.aptitude_count, 0) AS aptitude_count,
             gc.completed_at AS grooming_completed_at
         FROM public.users u
         LEFT JOIN ranked mock ON mock.user_id = u.id AND mock.assessment_type = 'Mock Interview' AND mock.rn = 1
         LEFT JOIN ranked post ON post.user_id = u.id AND post.assessment_type = 'Post-Training Interview Test' AND post.rn = 1
         LEFT JOIN ranked lang ON lang.user_id = u.id AND lang.assessment_type = 'Language & Soft-Skills' AND lang.rn = 1
-        LEFT JOIN apt_stats apt ON apt.user_id = u.id
+        LEFT JOIN type_counts tc ON tc.user_id = u.id
         LEFT JOIN grooming_comp gc ON gc.user_id = u.id
         WHERE u.role = 'student'
         {"AND u.id = %s" if user_id else ""};
     """, tuple(
         params_base
         + params_base
-        + [str(academic_year_id), str(academic_year_id), str(academic_year_id)]
+        + [str(academic_year_id)]
         + ([str(user_id)] if user_id else [])
     ))
 

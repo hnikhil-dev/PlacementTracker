@@ -121,10 +121,11 @@ def auto_init_database():
                 SELECT
                     EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='users') AS has_users,
                     EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='audit_logs') AS has_audit,
-                    EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='quiz_sessions') AS has_quiz_sessions;
+                    EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='quiz_sessions') AS has_quiz_sessions,
+                    EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='notifications') AS has_notifications;
             """)
             check = cur.fetchone()
-            needs_sql = not (check["has_users"] and check["has_audit"] and check["has_quiz_sessions"])
+            needs_sql = not (check["has_users"] and check["has_audit"] and check["has_quiz_sessions"] and check["has_notifications"])
 
             if needs_sql:
                 root_dir = Path(__file__).resolve().parent.parent.parent
@@ -162,32 +163,35 @@ def auto_init_database():
 
             ensure_year_defaults(cur, active_year_id)
 
-            # 3) Ensure default admin & exam_section accounts exist
-            admin_email = os.getenv("DEFAULT_ADMIN_EMAIL", "admin@placementtracker.com").strip().lower()
-            admin_pass = os.getenv("DEFAULT_ADMIN_PASSWORD", "Admin@123")
-            cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (admin_email,))
-            if not cur.fetchone():
-                admin_pw_hash = bcrypt.hashpw(admin_pass.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
-                cur.execute("""
-                    INSERT INTO public.users
-                    (full_name, email, password_hash, role, college_verified, skills, verified_skills)
-                    VALUES (%s, %s, %s, 'admin', TRUE, %s, %s)
-                    ON CONFLICT (email) DO NOTHING;
-                """, ("Placement Officer", admin_email, admin_pw_hash, [], []))
-                logger.info("Created default admin account (%s)", admin_email)
+            # 3) Ensure default admin & exam_section accounts exist (unless disabled)
+            disable_seed = os.getenv("DISABLE_DEFAULT_USER_SEED", "false").strip().lower() in ("1", "true", "yes")
+            if not disable_seed:
+                is_prod = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
+                admin_email = os.getenv("DEFAULT_ADMIN_EMAIL", "admin@placementtracker.com").strip().lower()
+                admin_pass = os.getenv("DEFAULT_ADMIN_PASSWORD", "Admin@123")
+                cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (admin_email,))
+                if not cur.fetchone():
+                    admin_pw_hash = bcrypt.hashpw(admin_pass.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
+                    cur.execute("""
+                        INSERT INTO public.users
+                        (full_name, email, password_hash, role, college_verified, must_change_password, skills, verified_skills)
+                        VALUES (%s, %s, %s, 'admin', TRUE, %s, %s, %s)
+                        ON CONFLICT (email) DO NOTHING;
+                    """, ("Placement Officer", admin_email, admin_pw_hash, is_prod and admin_pass == "Admin@123", [], []))
+                    logger.info("Created default admin account (%s)", admin_email)
 
-            exam_email = os.getenv("DEFAULT_EXAM_EMAIL", "exam@placementtracker.com").strip().lower()
-            exam_pass = os.getenv("DEFAULT_EXAM_PASSWORD", "Exam@123")
-            cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (exam_email,))
-            if not cur.fetchone():
-                exam_pw_hash = bcrypt.hashpw(exam_pass.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
-                cur.execute("""
-                    INSERT INTO public.users
-                    (full_name, email, password_hash, role, college_verified, skills, verified_skills)
-                    VALUES (%s, %s, %s, 'exam_section', TRUE, %s, %s)
-                    ON CONFLICT (email) DO NOTHING;
-                """, ("Exam Section Officer", exam_email, exam_pw_hash, [], []))
-                logger.info("Created default exam_section account (%s)", exam_email)
+                exam_email = os.getenv("DEFAULT_EXAM_EMAIL", "exam@placementtracker.com").strip().lower()
+                exam_pass = os.getenv("DEFAULT_EXAM_PASSWORD", "Exam@123")
+                cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (exam_email,))
+                if not cur.fetchone():
+                    exam_pw_hash = bcrypt.hashpw(exam_pass.encode("utf-8"), bcrypt.gensalt(10)).decode("utf-8")
+                    cur.execute("""
+                        INSERT INTO public.users
+                        (full_name, email, password_hash, role, college_verified, must_change_password, skills, verified_skills)
+                        VALUES (%s, %s, %s, 'exam_section', TRUE, %s, %s, %s)
+                        ON CONFLICT (email) DO NOTHING;
+                    """, ("Exam Section Officer", exam_email, exam_pw_hash, is_prod and exam_pass == "Exam@123", [], []))
+                    logger.info("Created default exam_section account (%s)", exam_email)
 
             # 4) Seed sample internships if empty & link to companies + active year
             cur.execute("SELECT COUNT(*) AS cnt FROM public.internships;")

@@ -3,7 +3,7 @@ import io
 import uuid
 import datetime
 import logging
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 from app.database import get_db
 from app.auth import require_admin_or_exam, require_exam_section
@@ -11,7 +11,11 @@ from app.services.eligibility_service import (
     resolve_academic_year,
     validate_academic_marks_payload,
     log_audit,
+    create_notification,
 )
+
+MAX_CSV_BYTES = 2 * 1024 * 1024
+MAX_CSV_ROWS = 5000
 
 logger = logging.getLogger("placement-tracker.routers.exam")
 router = APIRouter(
@@ -42,6 +46,20 @@ class CareerTrackAdminChangeRequest(BaseModel):
     reason: str | None = None
 
 
+class BulkExamVerifyRequest(BaseModel):
+    record_ids: list[str]
+    remark: str | None = None
+
+
+def _csv_safe(val) -> str:
+    if val is None:
+        return ""
+    s = str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 def _parse_bool(val: str | None) -> bool:
     return str(val or "").strip().lower() in ("true", "1", "yes", "y", "dse")
 
@@ -69,6 +87,8 @@ def list_exam_students(
     verification_status: str | None = Query(None),
     atkt_filter: str | None = Query(None),
     q: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(require_admin_or_exam),
 ):
     with get_db() as cur:
@@ -97,6 +117,16 @@ def list_exam_students(
             where.append("(u.full_name ILIKE %s OR u.email ILIKE %s OR COALESCE(sar.roll_number, '') ILIKE %s)")
             params.extend([like, like, like])
 
+        where_sql = " AND ".join(where)
+        cur.execute(f"""
+            SELECT COUNT(*) AS total
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            WHERE {where_sql};
+        """, tuple(params))
+        total = int(cur.fetchone()["total"] or 0)
+
+        offset = (page - 1) * page_size
         cur.execute(f"""
             SELECT
                 sar.*,
@@ -105,11 +135,12 @@ def list_exam_students(
             FROM public.student_academic_records sar
             JOIN public.users u ON u.id = sar.user_id
             LEFT JOIN public.branches b ON b.id = sar.branch_id
-            WHERE {' AND '.join(where)}
+            WHERE {where_sql}
             ORDER BY
                 CASE sar.verification_status WHEN 'Pending' THEN 0 WHEN 'Rejected' THEN 1 ELSE 2 END,
-                u.full_name ASC;
-        """, tuple(params))
+                u.full_name ASC
+            LIMIT %s OFFSET %s;
+        """, tuple(params + [page_size, offset]))
         rows = cur.fetchall()
 
     formatted = []
@@ -142,7 +173,16 @@ def list_exam_students(
             "is_graduated": bool(r.get("is_graduated")),
         })
 
-    return {"status": "success", "academic_year": year, "data": formatted}
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    return {
+        "status": "success",
+        "academic_year": year,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "data": formatted,
+    }
 
 
 @router.put("/students/{record_id}/verify")
@@ -305,6 +345,28 @@ def verify_or_update_student_marks(
             reason=new_remark,
         )
 
+        if action == "verify":
+            create_notification(
+                cur, str(existing["user_id"]),
+                "Academic Marks Verified & Locked",
+                "Exam Section has verified and locked your academic marks for the active year.",
+                "Exam Section",
+            )
+        elif action == "reject":
+            create_notification(
+                cur, str(existing["user_id"]),
+                "Academic Marks Rejected — Action Needed",
+                f"Exam Section returned your marks for correction: {new_remark}",
+                "Exam Section",
+            )
+        elif action == "unlock":
+            create_notification(
+                cur, str(existing["user_id"]),
+                "Academic Marks Unlocked for Edit",
+                "Exam Section unlocked your academic marks. Review and re-submit for verification.",
+                "Exam Section",
+            )
+
     return {
         "status": "success",
         "message": f"Record {action} completed.",
@@ -334,6 +396,8 @@ async def import_official_marks_csv(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+    if len(content) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=400, detail="CSV file exceeds maximum size of 2 MB.")
 
     try:
         text = content.decode("utf-8-sig")
@@ -347,6 +411,8 @@ async def import_official_marks_csv(
     rows_raw = list(reader)
     if not rows_raw:
         raise HTTPException(status_code=400, detail="CSV file contains no data rows.")
+    if len(rows_raw) > MAX_CSV_ROWS:
+        raise HTTPException(status_code=400, detail=f"CSV exceeds maximum {MAX_CSV_ROWS} rows per import.")
 
     errors = []
     validated_updates = []
@@ -531,4 +597,325 @@ def admin_exam_update_career_track(
         "status": "success",
         "message": f"Career preference updated to '{req.career_preference}'.",
         "withdrawn_pending_applications": withdrawn,
+    }
+
+
+@router.get("/overview")
+def get_exam_overview(
+    academic_year_id: str | None = Query(None),
+    current_user: dict = Depends(require_admin_or_exam),
+):
+    with get_db() as cur:
+        year = resolve_academic_year(cur, academic_year_id)
+        cur.execute("""
+            SELECT
+                COUNT(*) AS total_students,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Verified') AS verified_count,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Pending') AS pending_count,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Rejected') AS rejected_count,
+                COUNT(*) FILTER (WHERE sar.marks_locked = TRUE) AS locked_count,
+                COUNT(*) FILTER (WHERE sar.is_dse = TRUE) AS dse_count,
+                COUNT(*) FILTER (WHERE COALESCE(sar.active_atkt_count, 0) > 0) AS with_atkt_count,
+                COUNT(*) FILTER (WHERE sar.active_atkt_count = 0) AS zero_atkt_count,
+                ROUND(AVG(sar.cgpa)::numeric, 2) AS avg_cgpa,
+                ROUND(AVG(sar.aggregate_pct)::numeric, 2) AS avg_aggregate_pct
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            WHERE sar.academic_year_id = %s AND u.role = 'student';
+        """, (year["id"],))
+        tot = cur.fetchone() or {}
+
+        cur.execute("""
+            SELECT
+                COALESCE(b.id::text, '') AS branch_id,
+                COALESCE(b.code, 'UNASSIGNED') AS branch_code,
+                COALESCE(b.name, 'Unassigned Branch') AS branch_name,
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Verified') AS verified,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Pending') AS pending,
+                COUNT(*) FILTER (WHERE sar.verification_status = 'Rejected') AS rejected,
+                COUNT(*) FILTER (WHERE sar.is_dse = TRUE) AS dse_count,
+                COUNT(*) FILTER (WHERE COALESCE(sar.active_atkt_count, 0) > 0) AS atkt_count,
+                ROUND(AVG(sar.cgpa)::numeric, 2) AS avg_cgpa
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            WHERE sar.academic_year_id = %s AND u.role = 'student'
+            GROUP BY b.id, b.code, b.name
+            ORDER BY pending DESC, total DESC, branch_code ASC;
+        """, (year["id"],))
+        branch_rows = cur.fetchall()
+
+        cur.execute("""
+            SELECT
+                sar.*,
+                u.full_name, u.email,
+                b.code AS branch_code
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            WHERE sar.academic_year_id = %s
+              AND u.role = 'student'
+              AND sar.verification_status IN ('Pending', 'Rejected')
+            ORDER BY
+                CASE sar.verification_status WHEN 'Pending' THEN 0 ELSE 1 END,
+                sar.updated_at DESC
+            LIMIT 8;
+        """, (year["id"],))
+        pq_rows = cur.fetchall()
+
+    return {
+        "status": "success",
+        "academic_year": year,
+        "totals": {
+            "total_students": int(tot.get("total_students") or 0),
+            "verified_count": int(tot.get("verified_count") or 0),
+            "pending_count": int(tot.get("pending_count") or 0),
+            "rejected_count": int(tot.get("rejected_count") or 0),
+            "locked_count": int(tot.get("locked_count") or 0),
+            "dse_count": int(tot.get("dse_count") or 0),
+            "with_atkt_count": int(tot.get("with_atkt_count") or 0),
+            "zero_atkt_count": int(tot.get("zero_atkt_count") or 0),
+            "avg_cgpa": float(tot["avg_cgpa"]) if tot.get("avg_cgpa") is not None else None,
+            "avg_aggregate_pct": float(tot["avg_aggregate_pct"]) if tot.get("avg_aggregate_pct") is not None else None,
+        },
+        "branches": [
+            {
+                "branch_id": r["branch_id"],
+                "branch_code": r["branch_code"],
+                "branch_name": r["branch_name"],
+                "total": int(r["total"] or 0),
+                "verified": int(r["verified"] or 0),
+                "pending": int(r["pending"] or 0),
+                "rejected": int(r["rejected"] or 0),
+                "dse_count": int(r["dse_count"] or 0),
+                "atkt_count": int(r["atkt_count"] or 0),
+                "avg_cgpa": float(r["avg_cgpa"]) if r.get("avg_cgpa") is not None else None,
+            }
+            for r in branch_rows
+        ],
+        "priority_queue": [
+            {
+                "record_id": str(r["id"]),
+                "user_id": str(r["user_id"]),
+                "full_name": r["full_name"],
+                "email": r["email"],
+                "roll_number": r.get("roll_number") or "",
+                "branch_code": r.get("branch_code") or "—",
+                "study_year": r["study_year"],
+                "is_dse": bool(r["is_dse"]),
+                "tenth_pct": float(r["tenth_pct"]) if r.get("tenth_pct") is not None else None,
+                "twelfth_pct": float(r["twelfth_pct"]) if r.get("twelfth_pct") is not None else None,
+                "diploma_pct": float(r["diploma_pct"]) if r.get("diploma_pct") is not None else None,
+                "aggregate_pct": float(r["aggregate_pct"]) if r.get("aggregate_pct") is not None else None,
+                "cgpa": float(r["cgpa"]) if r.get("cgpa") is not None else None,
+                "active_atkt_count": r.get("active_atkt_count"),
+                "verification_status": r["verification_status"],
+                "exam_remark": r.get("exam_remark") or "",
+            }
+            for r in pq_rows
+        ],
+    }
+
+
+@router.post("/students/bulk-verify")
+def bulk_verify_student_marks(
+    req: BulkExamVerifyRequest,
+    current_user: dict = Depends(require_exam_section),
+):
+    clean_ids = []
+    for rid in req.record_ids or []:
+        try:
+            clean_ids.append(str(uuid.UUID(rid)))
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid record ID: {rid}")
+    clean_ids = list(dict.fromkeys(clean_ids))
+    if not clean_ids:
+        raise HTTPException(status_code=400, detail="Select at least one student record.")
+    if len(clean_ids) > 500:
+        raise HTTPException(status_code=400, detail="Cannot bulk-verify more than 500 records at once.")
+
+    verified_count = 0
+    skipped = []
+    now = datetime.datetime.now(datetime.timezone.utc)
+    remark = (req.remark or "").strip()
+
+    with get_db() as cur:
+        cur.execute("""
+            SELECT sar.*, u.full_name, u.email, ay.is_active AS year_is_active, b.code AS branch_code
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            JOIN public.academic_years ay ON ay.id = sar.academic_year_id
+            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            WHERE sar.id::text = ANY(%s)
+            FOR UPDATE OF sar;
+        """, (clean_ids,))
+        records = cur.fetchall()
+        rec_map = {str(r["id"]): r for r in records}
+
+        for rid in clean_ids:
+            rec = rec_map.get(rid)
+            if not rec:
+                skipped.append({"record_id": rid, "reason": "Record not found."})
+                continue
+            try:
+                clean_twelfth, clean_diploma = validate_academic_marks_payload(
+                    is_dse=bool(rec["is_dse"]),
+                    tenth_pct=float(rec["tenth_pct"]) if rec.get("tenth_pct") is not None else None,
+                    twelfth_pct=float(rec["twelfth_pct"]) if rec.get("twelfth_pct") is not None else None,
+                    diploma_pct=float(rec["diploma_pct"]) if rec.get("diploma_pct") is not None else None,
+                    aggregate_pct=float(rec["aggregate_pct"]) if rec.get("aggregate_pct") is not None else None,
+                    cgpa=float(rec["cgpa"]) if rec.get("cgpa") is not None else None,
+                    active_atkt_count=rec.get("active_atkt_count"),
+                    require_complete=True,
+                )
+            except HTTPException as exc:
+                skipped.append({
+                    "record_id": rid,
+                    "email": rec["email"],
+                    "reason": exc.detail,
+                })
+                continue
+
+            cur.execute("""
+                UPDATE public.student_academic_records
+                SET twelfth_pct = %s,
+                    diploma_pct = %s,
+                    verification_status = 'Verified',
+                    marks_locked = TRUE,
+                    exam_remark = %s,
+                    verified_by = %s,
+                    verified_at = %s,
+                    updated_at = NOW()
+                WHERE id = %s;
+            """, (clean_twelfth, clean_diploma, remark, str(current_user["id"]), now, rid))
+
+            if rec.get("year_is_active"):
+                cur.execute("""
+                    UPDATE public.users
+                    SET cgpa = %s,
+                        batch_year = COALESCE(%s, batch_year),
+                        department = COALESCE(%s, department),
+                        college_verified = TRUE
+                    WHERE id = %s;
+                """, (rec.get("cgpa"), rec.get("batch_year"), rec.get("branch_code"), str(rec["user_id"])))
+
+            log_audit(
+                cur, str(rec["academic_year_id"]), "student_academic_record", rid, "EXAM_BULK_VERIFY",
+                {"verification_status": rec["verification_status"], "marks_locked": rec["marks_locked"]},
+                {"verification_status": "Verified", "marks_locked": True},
+                str(current_user["id"]), reason=remark or "Bulk verified & locked",
+            )
+            create_notification(
+                cur, str(rec["user_id"]),
+                "Academic Marks Verified & Locked",
+                "Exam Section has verified and locked your academic marks for the active year.",
+                "Exam Section",
+            )
+            verified_count += 1
+
+    return {
+        "status": "success",
+        "message": f"Verified & locked {verified_count} record(s)." + (f" Skipped {len(skipped)} incomplete record(s)." if skipped else ""),
+        "verified_count": verified_count,
+        "skipped": skipped,
+    }
+
+
+@router.get("/export-csv")
+def export_exam_ledger_csv(
+    academic_year_id: str | None = Query(None),
+    branch_id: str | None = Query(None),
+    verification_status: str | None = Query(None),
+    current_user: dict = Depends(require_admin_or_exam),
+):
+    with get_db() as cur:
+        year = resolve_academic_year(cur, academic_year_id)
+        where = ["sar.academic_year_id = %s", "u.role = 'student'"]
+        params: list = [year["id"]]
+        if branch_id:
+            where.append("sar.branch_id = %s")
+            params.append(branch_id)
+        if verification_status:
+            where.append("sar.verification_status = %s")
+            params.append(verification_status)
+        cur.execute(f"""
+            SELECT sar.*, u.full_name, u.email, b.code AS branch_code
+            FROM public.student_academic_records sar
+            JOIN public.users u ON u.id = sar.user_id
+            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            WHERE {' AND '.join(where)}
+            ORDER BY b.code ASC NULLS LAST, u.full_name ASC;
+        """, tuple(params))
+        rows = cur.fetchall()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "email", "roll_number", "full_name", "branch_code", "study_year", "is_dse",
+        "tenth_pct", "twelfth_pct", "diploma_pct", "aggregate_pct", "cgpa",
+        "active_atkt_count", "verification_status", "marks_locked", "exam_remark",
+    ])
+    for r in rows:
+        writer.writerow([
+            _csv_safe(r["email"]),
+            _csv_safe(r.get("roll_number") or ""),
+            _csv_safe(r["full_name"]),
+            _csv_safe(r.get("branch_code") or ""),
+            r["study_year"],
+            "true" if r["is_dse"] else "false",
+            r["tenth_pct"] if r.get("tenth_pct") is not None else "",
+            r["twelfth_pct"] if r.get("twelfth_pct") is not None else "",
+            r["diploma_pct"] if r.get("diploma_pct") is not None else "",
+            r["aggregate_pct"] if r.get("aggregate_pct") is not None else "",
+            r["cgpa"] if r.get("cgpa") is not None else "",
+            r["active_atkt_count"] if r.get("active_atkt_count") is not None else "",
+            _csv_safe(r["verification_status"]),
+            "true" if r["marks_locked"] else "false",
+            _csv_safe(r.get("exam_remark") or ""),
+        ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="exam_ledger_{year["label"]}.csv"'},
+    )
+
+
+@router.get("/audit-logs")
+def get_exam_audit_logs(
+    academic_year_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    current_user: dict = Depends(require_admin_or_exam),
+):
+    with get_db() as cur:
+        year = resolve_academic_year(cur, academic_year_id)
+        cur.execute("""
+            SELECT al.*, u.full_name AS actor_name, u.email AS actor_email
+            FROM public.audit_logs al
+            LEFT JOIN public.users u ON u.id = al.actor_id
+            WHERE (al.academic_year_id = %s OR al.academic_year_id IS NULL)
+              AND (al.action LIKE 'EXAM_%%' OR al.action = 'CAREER_TRACK_CHANGE')
+            ORDER BY al.created_at DESC
+            LIMIT %s;
+        """, (year["id"], limit))
+        rows = cur.fetchall()
+
+    return {
+        "status": "success",
+        "academic_year": year,
+        "data": [
+            {
+                "id": str(r["id"]),
+                "entity_type": r["entity_type"],
+                "entity_id": str(r["entity_id"]) if r.get("entity_id") else None,
+                "action": r["action"],
+                "actor_name": r.get("actor_name") or "System",
+                "actor_email": r.get("actor_email") or "",
+                "reason": r.get("reason") or "",
+                "new_values": r.get("new_values"),
+                "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+            }
+            for r in rows
+        ],
     }

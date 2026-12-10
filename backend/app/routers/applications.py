@@ -15,6 +15,7 @@ from app.services.eligibility_service import (
     get_student_assessment_summary,
     evaluate_student_drive_eligibility,
     log_audit,
+    create_notification,
 )
 
 logger = logging.getLogger("placement-tracker.routers.applications")
@@ -236,10 +237,21 @@ def withdraw_application(
 @router.get("/applications/admin-view")
 def get_admin_applications(
     academic_year_id: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=500),
     current_user: dict = Depends(require_admin),
 ):
     with get_db() as cur:
         year = resolve_academic_year(cur, academic_year_id)
+        cur.execute("""
+            SELECT COUNT(*) AS total
+            FROM public.applications a
+            JOIN public.internships i ON a.internship_id = i.id
+            WHERE i.academic_year_id = %s;
+        """, (year["id"],))
+        total = int(cur.fetchone()["total"] or 0)
+
+        offset = (page - 1) * page_size
         cur.execute("""
             SELECT a.id, a.user_id, a.status, a.applied_at, a.ai_reason,
                    a.is_admin_override, a.override_reason, a.resume_snapshot,
@@ -255,8 +267,9 @@ def get_admin_applications(
                 ON sar.user_id = u.id AND sar.academic_year_id = i.academic_year_id
             LEFT JOIN public.branches b ON b.id = sar.branch_id
             WHERE i.academic_year_id = %s
-            ORDER BY a.applied_at DESC;
-        """, (year["id"],))
+            ORDER BY a.applied_at DESC
+            LIMIT %s OFFSET %s;
+        """, (year["id"], page_size, offset))
         rows = cur.fetchall()
 
     formatted = []
@@ -284,7 +297,16 @@ def get_admin_applications(
             "type": r.get("type") or "Internship"
         })
 
-    return {"status": "success", "academic_year": year, "data": formatted}
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    return {
+        "status": "success",
+        "academic_year": year,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "data": formatted,
+    }
 
 
 @router.put("/applications/{app_id}/status")
@@ -307,7 +329,7 @@ def update_application_status(
 
     with get_db() as cur:
         cur.execute("""
-            SELECT a.*, i.academic_year_id
+            SELECT a.*, i.academic_year_id, i.company_name, i.role_title
             FROM public.applications a
             JOIN public.internships i ON i.id = a.internship_id
             WHERE a.id = %s
@@ -362,6 +384,15 @@ def update_application_status(
             cur, year_id, "application", str(a_id), "APPLICATION_STATUS_CHANGE",
             {"status": old_status}, {"status": new_status}, str(current_user["id"]),
             reason=(req.reason or "").strip() or None
+        )
+
+        reason_note = f" — {(req.reason or '').strip()}" if (req.reason or "").strip() else ""
+        create_notification(
+            cur,
+            str(app_row["user_id"]),
+            f"Application Update: {app_row.get('company_name')} ({new_status})",
+            f"Your application for {app_row.get('role_title')} at {app_row.get('company_name')} is now '{new_status}'{reason_note}.",
+            "Placement Drive",
         )
 
     return {

@@ -309,6 +309,8 @@ async def import_assessments_csv(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+    if len(content) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="CSV file exceeds maximum size of 2 MB.")
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -318,6 +320,8 @@ async def import_assessments_csv(
     rows_raw = list(reader)
     if not rows_raw:
         raise HTTPException(status_code=400, detail="CSV contains no data rows.")
+    if len(rows_raw) > 5000:
+        raise HTTPException(status_code=400, detail="CSV exceeds maximum 5,000 rows per import.")
 
     errors = []
     prepared = []

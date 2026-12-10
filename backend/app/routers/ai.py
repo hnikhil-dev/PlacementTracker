@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from app.database import get_db
 from app.auth import get_current_user, require_student
 from app.services.ai_service import generate_quiz, get_feedback, get_skill_gap_plan
+from app.services.rate_limit import rate_limit_quiz
 
 logger = logging.getLogger("placement-tracker.routers.ai")
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -30,7 +31,7 @@ class SkillGapRequest(BaseModel):
     requiredSkills: list[str]
 
 
-@router.post("/quiz")
+@router.post("/quiz", dependencies=[Depends(rate_limit_quiz)])
 def api_generate_quiz(req: QuizRequest, current_user: dict = Depends(require_student)):
     skill_clean = (req.skill or "").strip()
     if not skill_clean:

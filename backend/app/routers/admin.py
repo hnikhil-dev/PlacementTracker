@@ -18,6 +18,7 @@ from app.services.eligibility_service import (
     get_student_assessment_summary,
     evaluate_student_drive_eligibility,
     log_audit,
+    create_notification,
 )
 
 logger = logging.getLogger("placement-tracker.routers.admin")
@@ -68,6 +69,14 @@ class CreateExamSectionUserRequest(BaseModel):
     full_name: str
     email: str
     password: str
+
+
+class UpdateUserStatusRequest(BaseModel):
+    is_active: bool
+
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str
 
 
 def _query_filtered_students(
@@ -160,28 +169,30 @@ def _query_filtered_students(
         params.extend([like, like, like])
 
     cur.execute(f"""
+        WITH app_agg AS (
+            SELECT
+                a.user_id,
+                COUNT(CASE WHEN a.status = 'Offered' THEN 1 END) AS offers_count,
+                COUNT(a.id) AS total_applications
+            FROM public.applications a
+            JOIN public.internships i ON i.id = a.internship_id
+            WHERE i.academic_year_id = %s
+            GROUP BY a.user_id
+        )
         SELECT
             sar.*,
-            u.full_name, u.email, u.skills, u.verified_skills, u.college_verified, u.created_at AS user_created_at,
+            u.full_name, u.email, u.skills, u.verified_skills, u.college_verified,
+            COALESCE(u.is_active, TRUE) AS user_is_active, u.created_at AS user_created_at,
             b.code AS branch_code, b.name AS branch_name,
-            COALESCE((
-                SELECT COUNT(*)
-                FROM public.applications a
-                JOIN public.internships i ON i.id = a.internship_id
-                WHERE a.user_id = u.id AND i.academic_year_id = sar.academic_year_id AND a.status = 'Offered'
-            ), 0) AS offers_count,
-            COALESCE((
-                SELECT COUNT(*)
-                FROM public.applications a
-                JOIN public.internships i ON i.id = a.internship_id
-                WHERE a.user_id = u.id AND i.academic_year_id = sar.academic_year_id
-            ), 0) AS total_applications
+            COALESCE(aa.offers_count, 0) AS offers_count,
+            COALESCE(aa.total_applications, 0) AS total_applications
         FROM public.student_academic_records sar
         JOIN public.users u ON u.id = sar.user_id
         LEFT JOIN public.branches b ON b.id = sar.branch_id
+        LEFT JOIN app_agg aa ON aa.user_id = u.id
         WHERE {' AND '.join(where)}
         ORDER BY u.full_name ASC;
-    """, tuple(params))
+    """, tuple([year_id] + params))
     rows = cur.fetchall()
 
     summaries = get_cohort_assessment_summaries(cur, year_id)
@@ -276,6 +287,7 @@ def _query_filtered_students(
             "verification_status": r.get("verification_status") or "Pending",
             "marks_locked": bool(r.get("marks_locked")),
             "college_verified": (r.get("verification_status") == "Verified") or bool(r.get("college_verified")),
+            "is_active": bool(r.get("user_is_active", True)),
             "career_preference": r.get("career_preference") or "Placement",
             "is_already_employed": bool(r.get("is_already_employed")),
             "consent_signed": bool(r.get("consent_signed")),
@@ -327,6 +339,8 @@ def filter_students(
     max_expected_package: float | None = Query(None),
     match_drive_id: str | None = Query(None),
     q: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=500),
 ):
     b_list = [b.strip() for b in branch_ids.split(",") if b.strip()] if branch_ids else None
     sy_list = [int(y.strip()) for y in study_years.split(",") if y.strip().isdigit()] if study_years else None
@@ -346,7 +360,22 @@ def filter_students(
             required_skills=sk_list, preferred_location=preferred_location,
             max_expected_package=max_expected_package, match_drive_id=match_drive_id, q=q,
         )
-    return {"status": "success", "academic_year": year, "count": len(students), "data": students}
+
+    total = len(students)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    start = (page - 1) * page_size
+    paged = students[start:start + page_size]
+
+    return {
+        "status": "success",
+        "academic_year": year,
+        "count": total,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "data": paged,
+    }
 
 
 @router.get("/students/export")
@@ -420,7 +449,11 @@ def export_filtered_students_csv(
 
 
 @router.get("/rankings")
-def get_student_rankings(academic_year_id: str | None = Query(None)):
+def get_student_rankings(
+    academic_year_id: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=500),
+):
     """
     Composite Ranking Formula (PRD 4.4 + Loopholes 2.8 & 4.2):
     All counts, verification status, and assessment scores are strictly scoped to academic_year_id
@@ -521,6 +554,7 @@ def get_student_rankings(academic_year_id: str | None = Query(None)):
             LEFT JOIN apt_agg apt ON apt.user_id = u.id
             WHERE sar.academic_year_id = %s
               AND u.role = 'student'
+              AND COALESCE(u.is_active, TRUE) = TRUE
               AND sar.is_graduated = FALSE
             ORDER BY ranking_score DESC, sar.cgpa DESC NULLS LAST, u.full_name ASC;
         """, (
@@ -556,7 +590,22 @@ def get_student_rankings(academic_year_id: str | None = Query(None)):
             "ranking_score": round(float(r.get("ranking_score") or 0.0), 2),
         })
 
-    return {"status": "success", "academic_year": year, "weights": policy.get("ranking_weights"), "data": formatted}
+    total = len(formatted)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    start = (page - 1) * page_size
+    paged = formatted[start:start + page_size]
+
+    return {
+        "status": "success",
+        "academic_year": year,
+        "weights": policy.get("ranking_weights"),
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "podium": formatted[:3],
+        "data": paged,
+    }
 
 
 @router.put("/students/{student_id}/verify")
@@ -593,11 +642,20 @@ def verify_student(student_id: str, req: VerifyStudentRequest):
     }
 
 
-def _apply_student_as_admin(cur, student_id: str, internship: dict, policy: dict, admin_id: str, override: bool, override_reason: str | None) -> dict:
+def _apply_student_as_admin(
+    cur,
+    student_id: str,
+    internship: dict,
+    policy: dict,
+    admin_id: str,
+    override: bool,
+    override_reason: str | None,
+    preloaded_assessment: dict | None = None,
+) -> dict:
     year_id = str(internship["academic_year_id"])
     student_record = get_student_academic_record(cur, student_id, year_id, lock_for_update=True)
     offers_count = get_student_offers_count(cur, student_id, year_id)
-    assessment_summary = get_student_assessment_summary(cur, student_id, year_id)
+    assessment_summary = preloaded_assessment if preloaded_assessment is not None else get_student_assessment_summary(cur, student_id, year_id)
 
     elig = evaluate_student_drive_eligibility(
         student_record=student_record,
@@ -703,6 +761,8 @@ def admin_bulk_nominate(
 ):
     if not req.student_ids:
         raise HTTPException(status_code=400, detail="Select at least one student.")
+    if len(req.student_ids) > 500:
+        raise HTTPException(status_code=400, detail="Maximum 500 students per bulk nomination request.")
     try:
         i_id = str(uuid.UUID(req.internship_id))
     except ValueError:
@@ -720,13 +780,16 @@ def admin_bulk_nominate(
         internship_dict = dict(internship)
         internship_dict["academic_year_id"] = year_id
         policy = get_year_policy(cur, year_id)
+        cohort_assessments = get_cohort_assessment_summaries(cur, year_id)
 
         for sid in req.student_ids:
             try:
+                s_uuid = str(uuid.UUID(sid))
                 cur.execute("SAVEPOINT bulk_app;")
                 _apply_student_as_admin(
-                    cur, str(uuid.UUID(sid)), internship_dict, policy,
-                    str(current_user["id"]), req.override, req.override_reason
+                    cur, s_uuid, internship_dict, policy,
+                    str(current_user["id"]), req.override, req.override_reason,
+                    preloaded_assessment=cohort_assessments.get(s_uuid, {}),
                 )
                 cur.execute("RELEASE SAVEPOINT bulk_app;")
                 succeeded += 1
@@ -862,6 +925,80 @@ def provision_exam_section_user(
             "role": created["role"],
         }
     }
+
+
+@router.put("/users/{user_id}/status")
+def update_user_account_status(
+    user_id: str,
+    req: UpdateUserStatusRequest,
+    current_user: dict = Depends(require_admin),
+):
+    try:
+        u_id = str(uuid.UUID(user_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid user_id.")
+    if u_id == str(current_user["id"]):
+        raise HTTPException(status_code=400, detail="You cannot deactivate your own admin account.")
+
+    with get_db() as cur:
+        cur.execute("""
+            UPDATE public.users
+            SET is_active = %s,
+                token_version = COALESCE(token_version, 1) + 1
+            WHERE id = %s
+            RETURNING id, full_name, email, role, is_active;
+        """, (req.is_active, u_id))
+        updated = cur.fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        log_audit(
+            cur, None, "user", u_id, "USER_STATUS_UPDATE",
+            None, {"is_active": req.is_active, "email": updated["email"]}, str(current_user["id"])
+        )
+
+    return {"status": "success", "message": f"Account {'activated' if req.is_active else 'deactivated'}."}
+
+
+@router.post("/users/{user_id}/reset-password")
+def admin_reset_user_password(
+    user_id: str,
+    req: AdminResetPasswordRequest,
+    current_user: dict = Depends(require_admin),
+):
+    if not req.new_password or len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Temporary password must be at least 6 characters.")
+    try:
+        u_id = str(uuid.UUID(user_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid user_id.")
+
+    new_hash = hash_password(req.new_password)
+    with get_db() as cur:
+        cur.execute("""
+            UPDATE public.users
+            SET password_hash = %s,
+                must_change_password = TRUE,
+                token_version = COALESCE(token_version, 1) + 1
+            WHERE id = %s
+            RETURNING id, email;
+        """, (new_hash, u_id))
+        updated = cur.fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        create_notification(
+            cur, u_id,
+            "Password Reset by Placement Officer",
+            "An administrator reset your password. Please change your temporary password immediately after signing in.",
+            "Security",
+        )
+        log_audit(
+            cur, None, "user", u_id, "ADMIN_RESET_PASSWORD",
+            None, {"email": updated["email"]}, str(current_user["id"])
+        )
+
+    return {"status": "success", "message": f"Temporary password set for {updated['email']} (must change on next login)."}
 
 
 @router.get("/audit-logs")

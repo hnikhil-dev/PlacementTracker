@@ -25,6 +25,9 @@ from app.services.eligibility_service import (  # noqa: E402
 from app.routers.internships import calculate_expectation_match, calculate_match_ratio  # noqa: E402
 from app.routers.skills import grade_quiz_answers  # noqa: E402
 from app.services.pdf_service import generate_ats_resume_pdf  # noqa: E402
+from app.services.rate_limit import SlidingWindowRateLimiter  # noqa: E402
+from app.services.ai_service import get_emergency_quiz  # noqa: E402
+from app.auth import create_access_token, decode_token  # noqa: E402
 
 
 def _base_policy(**overrides):
@@ -292,6 +295,30 @@ class TestQuizGradingAndExpectations(unittest.TestCase):
             "resume": {"headline": "Backend Engineer", "projects": [{"title": "Placement Tracker", "tech_stack": "FastAPI", "description": "Built campus system."}]},
         })
         self.assertTrue(pdf.startswith(b"%PDF-"))
+
+
+class TestProductionHardening(unittest.TestCase):
+    def test_rate_limiter_blocks_after_threshold(self):
+        limiter = SlidingWindowRateLimiter(3, 60, "test")
+        limiter.check("127.0.0.1")
+        limiter.check("127.0.0.1")
+        limiter.check("127.0.0.1")
+        with self.assertRaises(HTTPException) as ctx:
+            limiter.check("127.0.0.1")
+        self.assertEqual(ctx.exception.status_code, 429)
+
+    def test_token_version_claim_present_in_jwt(self):
+        tok = create_access_token("u-123", "s@college.edu", "student", token_version=4)
+        decoded = decode_token(tok)
+        self.assertEqual(decoded.get("tv"), 4)
+
+    def test_expanded_offline_quiz_banks(self):
+        for skill in ("Data Structures", "AWS", "Linux", "Git", "C++", "Machine Learning", "REST API"):
+            qs = get_emergency_quiz(skill)
+            self.assertEqual(len(qs), 5, f"Expected 5 questions for {skill}")
+            for q in qs:
+                self.assertEqual(len(q["options"]), 4)
+                self.assertIn(q["correctIndex"], (0, 1, 2, 3))
 
 
 if __name__ == "__main__":

@@ -29,12 +29,18 @@ CREATE TABLE IF NOT EXISTS public.users (
     college_verified BOOLEAN NOT NULL DEFAULT FALSE,
     reset_token TEXT,
     reset_token_expiry TIMESTAMPTZ,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version INTEGER NOT NULL DEFAULT 1,
+    must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE public.users ALTER COLUMN role SET DEFAULT 'student';
 ALTER TABLE public.users ALTER COLUMN college_verified SET DEFAULT FALSE;
 ALTER TABLE public.users ALTER COLUMN created_at SET DEFAULT NOW();
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
 DO $$
 BEGIN
@@ -562,6 +568,22 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON public.audit_logs (entity_ty
 CREATE INDEX IF NOT EXISTS idx_audit_logs_year ON public.audit_logs (academic_year_id, created_at DESC);
 
 -- ============================================================================
+-- 14B) IN-APP NOTIFICATIONS (Exam, Shortlist/Offer, Training Alerts)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.users (id) ON DELETE CASCADE,
+    title VARCHAR(180) NOT NULL,
+    message TEXT NOT NULL,
+    category VARCHAR(40) NOT NULL DEFAULT 'General',
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
+    ON public.notifications (user_id, is_read, created_at DESC);
+
+-- ============================================================================
 -- 15) SUPABASE STORAGE BUCKET FOR LEGACY RESUMES (Optional)
 -- ============================================================================
 DO $$
@@ -633,7 +655,7 @@ BEGIN
         'placement_policies', 'student_resumes', 'assessment_rubrics',
         'assessment_records', 'training_sessions', 'training_enrollments',
         'industrial_visits', 'visit_registrations', 'companies',
-        'company_communications', 'audit_logs'
+        'company_communications', 'audit_logs', 'notifications'
     ] LOOP
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
         IF NOT EXISTS (

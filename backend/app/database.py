@@ -2,6 +2,7 @@ import json
 import csv
 import logging
 from contextlib import contextmanager
+import psycopg2
 from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
 from app.config import DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, DB_SSLMODE
@@ -43,6 +44,27 @@ def close_db_pool():
         logger.info("Database Connection Pool closed.")
 
 
+def _borrow_healthy_conn():
+    """Borrow a live connection from pool; discard stale PgBouncer/idle connections automatically."""
+    for _ in range(2):
+        conn = _connection_pool.getconn()
+        try:
+            if conn.closed:
+                _connection_pool.putconn(conn, close=True)
+                continue
+            with conn.cursor() as ping_cur:
+                ping_cur.execute("SELECT 1;")
+            conn.rollback()
+            return conn
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            logger.warning("Discarding stale DB connection from pool: %s", e)
+            try:
+                _connection_pool.putconn(conn, close=True)
+            except Exception:
+                pass
+    return _connection_pool.getconn()
+
+
 @contextmanager
 def get_db():
     global _connection_pool
@@ -59,16 +81,30 @@ def get_db():
             detail="Database connection is not configured or unavailable. Please configure your DATABASE_URL in .env and restart."
         )
 
-    conn = _connection_pool.getconn()
+    conn = _borrow_healthy_conn()
+    broken = False
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             yield cur
         conn.commit()
+    except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+        broken = True
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise e
     except Exception as e:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            broken = True
         raise e
     finally:
-        _connection_pool.putconn(conn)
+        try:
+            _connection_pool.putconn(conn, close=broken or bool(conn.closed))
+        except Exception:
+            pass
 
 
 def parse_skills(val) -> list[str]:

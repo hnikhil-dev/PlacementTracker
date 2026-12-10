@@ -19,6 +19,10 @@ COPY public/ ./public/
 COPY supabase_setup.sql .
 COPY .env.example .env.example
 
+ENV PORT=8080
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS "http://localhost:${PORT}/api/health" || exit 1
 
 CMD ["python", "backend/run.py"]

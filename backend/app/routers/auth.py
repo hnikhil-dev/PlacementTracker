@@ -3,7 +3,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from app.config import APP_URL
+from app.config import APP_URL, ALLOWED_EMAIL_DOMAINS, EMAIL_USER, EMAIL_PASS
 from app.database import get_db
 from app.auth import (
     hash_password, verify_password, create_access_token,
@@ -11,6 +11,7 @@ from app.auth import (
 )
 from app.services.email_service import send_reset_email
 from app.services.eligibility_service import get_active_academic_year, get_student_academic_record
+from app.services.rate_limit import rate_limit_login, rate_limit_register, rate_limit_forgot_pw
 
 logger = logging.getLogger("placement-tracker.routers.auth")
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -46,13 +47,20 @@ class ResetPasswordRequest(BaseModel):
     newPassword: str
 
 
-@router.post("/register")
+@router.post("/register", dependencies=[Depends(rate_limit_register)])
 def register(req: RegisterRequest):
     email_clean = req.email.strip().lower()
     if not req.full_name or not req.full_name.strip():
         raise HTTPException(status_code=400, detail="Full name is required.")
     if not email_clean or "@" not in email_clean:
         raise HTTPException(status_code=400, detail="A valid email address is required.")
+    if ALLOWED_EMAIL_DOMAINS:
+        domain = email_clean.rsplit("@", 1)[-1]
+        if not any(domain == d or domain.endswith("." + d) for d in ALLOWED_EMAIL_DOMAINS):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Registration is restricted to institutional email domain(s): {', '.join(ALLOWED_EMAIL_DOMAINS)}"
+            )
     if not req.password or len(req.password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
     if req.study_year not in (1, 2, 3, 4):
@@ -63,7 +71,6 @@ def register(req: RegisterRequest):
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="User already exists")
 
-        # Validate branch_id if provided, otherwise default to first active branch
         branch_id = None
         branch_code = None
         if req.branch_id:
@@ -90,21 +97,20 @@ def register(req: RegisterRequest):
         new_id = str(uuid.uuid4())
         now = datetime.datetime.now(datetime.timezone.utc)
 
-        # Public registration is strictly locked to 'student' role
         cur.execute("""
             INSERT INTO public.users (
                 id, full_name, email, password_hash, role,
-                batch_year, department, created_at, skills, verified_skills
+                batch_year, department, created_at, skills, verified_skills,
+                is_active, token_version, must_change_password
             )
-            VALUES (%s, %s, %s, %s, 'student', %s, %s, %s, %s, %s)
-            RETURNING id, full_name, email, role;
+            VALUES (%s, %s, %s, %s, 'student', %s, %s, %s, %s, %s, TRUE, 1, FALSE)
+            RETURNING id, full_name, email, role, token_version;
         """, (
             new_id, req.full_name.strip(), email_clean, hashed,
             req.batch_year or 0, branch_code, now, [], []
         ))
         new_user = cur.fetchone()
 
-        # Auto-enroll in currently active Academic Year with NULL marks & NULL active_atkt_count (Loophole 2.2)
         cur.execute("""
             INSERT INTO public.student_academic_records (
                 user_id, academic_year_id, branch_id, study_year, is_dse,
@@ -116,7 +122,7 @@ def register(req: RegisterRequest):
             req.batch_year, (req.roll_number or "").strip() or None
         ))
 
-    token = create_access_token(new_user["id"], new_user["email"], new_user["role"])
+    token = create_access_token(new_user["id"], new_user["email"], new_user["role"], new_user.get("token_version", 1))
     return {
         "token": token,
         "user": {
@@ -124,18 +130,19 @@ def register(req: RegisterRequest):
             "full_name": new_user["full_name"],
             "email": new_user["email"],
             "role": new_user["role"],
+            "must_change_password": False,
             "active_academic_year": active_year["label"],
         }
     }
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(rate_limit_login)])
 def login(req: LoginRequest):
     email_clean = req.email.strip().lower()
 
     with get_db() as cur:
         cur.execute("""
-            SELECT id, full_name, email, password_hash, role
+            SELECT id, full_name, email, password_hash, role, is_active, token_version, must_change_password
             FROM public.users
             WHERE lower(email) = %s;
         """, (email_clean,))
@@ -144,11 +151,14 @@ def login(req: LoginRequest):
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
+    if user.get("is_active") is False:
+        raise HTTPException(status_code=403, detail="Your account has been deactivated. Contact the Placement Officer.")
+
     password_check = user.get("password_hash")
     if not password_check or not verify_password(req.password, password_check):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    token = create_access_token(user["id"], user["email"], user["role"])
+    token = create_access_token(user["id"], user["email"], user["role"], user.get("token_version", 1))
     return {
         "token": token,
         "user": {
@@ -156,9 +166,22 @@ def login(req: LoginRequest):
             "name": user["full_name"],
             "full_name": user["full_name"],
             "email": user["email"],
-            "role": user["role"]
+            "role": user["role"],
+            "must_change_password": bool(user.get("must_change_password")),
         }
     }
+
+
+@router.post("/logout")
+def logout(current_user: dict = Depends(get_current_user)):
+    """Revoke all active JWT tokens for the current user by bumping token_version."""
+    with get_db() as cur:
+        cur.execute("""
+            UPDATE public.users
+            SET token_version = COALESCE(token_version, 1) + 1
+            WHERE id = %s;
+        """, (current_user["id"],))
+    return {"status": "success", "message": "Session revoked."}
 
 
 @router.get("/me")
@@ -180,6 +203,7 @@ def get_me(current_user: dict = Depends(get_current_user)):
             "full_name": current_user["full_name"],
             "email": current_user["email"],
             "role": current_user["role"],
+            "must_change_password": bool(current_user.get("must_change_password")),
             "resume_link": current_user.get("resume_link") or "",
             "batch_year": (record.get("batch_year") if record else None) or current_user.get("batch_year") or 0,
             "active_academic_year": active_year["label"] if active_year else None,
@@ -201,19 +225,38 @@ def update_password(req: UpdatePasswordRequest, current_user: dict = Depends(get
             raise HTTPException(status_code=400, detail="Incorrect current password")
 
         new_hash = hash_password(req.newPassword)
-        cur.execute("UPDATE public.users SET password_hash = %s WHERE id = %s;", (new_hash, current_user["id"]))
+        cur.execute("""
+            UPDATE public.users
+            SET password_hash = %s,
+                must_change_password = FALSE,
+                token_version = COALESCE(token_version, 1) + 1
+            WHERE id = %s
+            RETURNING token_version;
+        """, (new_hash, current_user["id"]))
+        new_tv = cur.fetchone()["token_version"]
 
-    return {"status": "success", "message": "Password updated successfully!"}
+    new_token = create_access_token(current_user["id"], current_user["email"], current_user["role"], new_tv)
+    return {
+        "status": "success",
+        "message": "Password updated successfully!",
+        "token": new_token,
+    }
 
 
-@router.post("/forgot-password")
+@router.post("/forgot-password", dependencies=[Depends(rate_limit_forgot_pw)])
 def forgot_password(req: ForgotPasswordRequest):
+    if not EMAIL_USER or not EMAIL_PASS:
+        raise HTTPException(
+            status_code=503,
+            detail="Email password reset is not configured on this server. Please contact the Placement Officer (Admin) to reset your password."
+        )
+
     email_clean = req.email.strip().lower()
     reset_token = None
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (email_clean,))
+        cur.execute("SELECT id, is_active FROM public.users WHERE lower(email) = %s;", (email_clean,))
         user = cur.fetchone()
-        if user:
+        if user and user.get("is_active") is not False:
             reset_token = uuid.uuid4().hex
             expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
             cur.execute("""
@@ -226,8 +269,7 @@ def forgot_password(req: ForgotPasswordRequest):
         reset_link = f"{APP_URL}/reset-password.html?token={reset_token}"
         send_reset_email(email_clean, reset_link)
 
-    # Generic response prevents email enumeration
-    return {"message": "If an account exists for that email, a password reset link has been sent."}
+    return {"message": "If an active account exists for that email, a password reset link has been sent."}
 
 
 @router.post("/reset-password")
@@ -257,8 +299,12 @@ def reset_password(req: ResetPasswordRequest):
         new_hash = hash_password(req.newPassword)
         cur.execute("""
             UPDATE public.users
-            SET password_hash = %s, reset_token = NULL, reset_token_expiry = NULL
+            SET password_hash = %s,
+                reset_token = NULL,
+                reset_token_expiry = NULL,
+                must_change_password = FALSE,
+                token_version = COALESCE(token_version, 1) + 1
             WHERE id = %s;
         """, (new_hash, user["id"]))
 
-    return {"message": "Password reset successful."}
+    return {"message": "Password reset successful. Please login with your new password."}

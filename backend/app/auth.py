@@ -28,7 +28,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return False
 
 
-def create_access_token(user_id: uuid.UUID | str, email: str, role: str) -> str:
+def create_access_token(user_id: uuid.UUID | str, email: str, role: str, token_version: int = 1) -> str:
     now = datetime.datetime.now(datetime.timezone.utc)
     expire = now + datetime.timedelta(seconds=JWT_EXPIRATION_SECONDS)
     payload = {
@@ -36,6 +36,7 @@ def create_access_token(user_id: uuid.UUID | str, email: str, role: str) -> str:
         "id": str(user_id),
         "email": email,
         "role": role,
+        "tv": int(token_version or 1),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
@@ -49,17 +50,21 @@ def decode_token(token: str) -> dict | None:
         return None
 
 
-def _fetch_user_by_id(user_id: str) -> dict | None:
+def _fetch_user_by_id(user_id: str, expected_tv: int | None = None) -> dict | None:
     with get_db() as cur:
         cur.execute("""
             SELECT id, full_name, email, role, resume_link,
                    skills, verified_skills, batch_year, department, cgpa,
-                   college_verified, created_at
+                   college_verified, is_active, token_version, must_change_password, created_at
             FROM public.users
             WHERE id = %s;
         """, (user_id,))
         user = cur.fetchone()
     if not user:
+        return None
+    if user.get("is_active") is False:
+        return None
+    if expected_tv is not None and int(user.get("token_version") or 1) != int(expected_tv):
         return None
     user["id"] = str(user["id"])
     user["skills"] = parse_skills(user.get("skills"))
@@ -83,11 +88,11 @@ def get_current_user(auth_header: HTTPAuthorizationCredentials = Depends(securit
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = _fetch_user_by_id(payload["sub"])
+    user = _fetch_user_by_id(payload["sub"], expected_tv=payload.get("tv", 1))
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
+            detail="Session revoked or account disabled. Please login again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
@@ -102,7 +107,7 @@ def get_optional_current_user(request: Request) -> dict | None:
     if not payload or "sub" not in payload:
         return None
     try:
-        return _fetch_user_by_id(payload["sub"])
+        return _fetch_user_by_id(payload["sub"], expected_tv=payload.get("tv", 1))
     except Exception:
         return None
 

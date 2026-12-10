@@ -39,10 +39,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     initDarkMode();
     initKeyboardShortcuts();
     updateBookmarkBadge();
+    checkMustChangePassword();
     await Promise.all([loadBranchesCatalog(), loadSkillsCatalog()]);
     await loadProfile();
     loadJobs();
     loadDashboardStats();
+    loadMyNotifications();
 });
 
 function initUI() {
@@ -55,18 +57,18 @@ function showToast(message, type = 'info', duration = 4000) {
     const container = document.getElementById('toastContainer');
     const toast = document.createElement('div');
     const colors = {
-        success: { bg: '#ecfdf5', border: '#6ee7b7', color: '#065f46', icon: 'fa-check-circle' },
-        error: { bg: '#fef2f2', border: '#fca5a5', color: '#991b1b', icon: 'fa-exclamation-circle' },
-        warning: { bg: '#fffbeb', border: '#fcd34d', color: '#92400e', icon: 'fa-exclamation-triangle' },
-        info: { bg: '#eff6ff', border: '#93c5fd', color: '#1e40af', icon: 'fa-info-circle' }
+        success: { bg: 'var(--ok-bg)', border: 'var(--ok-border)', color: 'var(--ok-text)', icon: 'fa-check-circle' },
+        error: { bg: 'var(--danger-bg)', border: 'var(--danger-border)', color: 'var(--danger-text)', icon: 'fa-exclamation-circle' },
+        warning: { bg: 'var(--warn-bg)', border: 'var(--warn-border)', color: 'var(--warn-text)', icon: 'fa-exclamation-triangle' },
+        info: { bg: 'var(--info-bg)', border: 'var(--info-border)', color: 'var(--info-text)', icon: 'fa-info-circle' }
     };
     const c = colors[type] || colors.info;
     toast.style.cssText = `
         background:${c.bg}; border:1px solid ${c.border}; color:${c.color};
-        padding:14px 18px; border-radius:12px; font-size:0.88rem; font-weight:500;
+        padding:12px 16px; border-radius:10px; font-size:0.86rem; font-weight:500;
         display:flex; align-items:center; gap:10px; pointer-events:all;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width:380px; animation:slideIn 0.3s ease;
-        font-family:'Poppins',sans-serif;
+        box-shadow: var(--shadow-md); max-width:min(380px, calc(100vw - 24px)); animation:slideIn 0.25s ease;
+        font-family:inherit;
     `;
     toast.innerHTML = `<i class="fas ${c.icon}" style="font-size:1rem;"></i><span style="flex:1;">${escapeHtml(message)}</span><button onclick="this.parentElement.remove()" style="background:none;border:none;cursor:pointer;color:${c.color};padding:0;font-size:1.1rem;line-height:1;opacity:0.6;">×</button>`;
     container.appendChild(toast);
@@ -126,9 +128,52 @@ function switchTab(tabName) {
 }
 
 function logout() {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    window.location.href = 'index.html';
+    logoutWithRevocation();
+}
+
+async function loadMyNotifications() {
+    try {
+        const res = await authenticatedFetch('/notifications/my');
+        if (!res.ok) return;
+        const json = await safeJson(res);
+        const unread = json.unread_count || 0;
+        ['notifBadge', 'notifBadgeMobile'].forEach(id => {
+            const badge = document.getElementById(id);
+            if (!badge) return;
+            if (unread > 0) {
+                badge.textContent = unread;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        });
+        const list = document.getElementById('notificationsList');
+        const items = Array.isArray(json.data) ? json.data : [];
+        if (list) {
+            list.innerHTML = items.length ? items.map(n => `
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);margin-bottom:8px;${n.is_read ? 'opacity:0.7;' : 'border-left:4px solid var(--primary);'}">
+                    <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:var(--text-muted);">
+                        <span class="tag">${escapeHtml(n.category)}</span>
+                        <span>${n.created_at ? new Date(n.created_at).toLocaleString('en-IN') : ''}</span>
+                    </div>
+                    <div style="font-weight:700;margin:4px 0;font-size:0.9rem;">${escapeHtml(n.title)}</div>
+                    <div style="font-size:0.83rem;color:var(--text-muted);">${escapeHtml(n.message)}</div>
+                </div>
+            `).join('') : '<p style="text-align:center;color:var(--text-muted);padding:2rem;">No notifications yet.</p>';
+        }
+    } catch (_) {}
+}
+
+function openNotificationsModal() {
+    document.getElementById('notificationsModal').classList.remove('hidden');
+    loadMyNotifications();
+}
+
+async function markAllNotificationsRead() {
+    try {
+        await authenticatedFetch('/notifications/read-all', { method: 'PUT' });
+        loadMyNotifications();
+    } catch (_) {}
 }
 
 function animateCounter(el, target, duration = 600) {
@@ -302,11 +347,11 @@ function renderJobCards(jobs, container, showBookmark = false) {
             const dl = new Date(job.deadline);
             const daysLeft = Math.ceil((dl - today) / (1000 * 60 * 60 * 24));
             if (daysLeft < 0) {
-                deadlineBadge = `<span style="background:#f1f5f9;color:#64748b;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;">Closed</span>`;
+                deadlineBadge = `<span class="badge-neutral">Closed</span>`;
             } else if (daysLeft <= 3) {
-                deadlineBadge = `<span style="background:#fee2e2;color:#dc2626;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;"><i class="fas fa-fire"></i> ${daysLeft}d left</span>`;
+                deadlineBadge = `<span class="badge-danger"><i class="fas fa-fire"></i> ${daysLeft}d left</span>`;
             } else if (daysLeft <= 7) {
-                deadlineBadge = `<span style="background:#fffbeb;color:#b45309;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:700;"><i class="fas fa-clock"></i> ${daysLeft}d left</span>`;
+                deadlineBadge = `<span class="badge-warn"><i class="fas fa-clock"></i> ${daysLeft}d left</span>`;
             }
         }
 
@@ -315,18 +360,21 @@ function renderJobCards(jobs, container, showBookmark = false) {
             : `<span class="elig-pill elig-no" title="${escapeHtml((elig.reasons || []).join(' | '))}"><i class="fas fa-ban"></i> Not Eligible</span>`;
 
         const matchBadge = matchPct > 0
-            ? `<span class="tag" style="margin:0;">${matchPct}% Skill Match</span>`
+            ? `<span class="tag" style="margin:0;">${matchPct}% Match</span>`
             : '';
 
-        const expPills = (exp.highlights || []).map(h => `<span class="tag" style="background:#eff6ff;color:#1e40af;border-color:#bfdbfe;">★ ${escapeHtml(h)}</span>`).join('');
+        const expPills = (exp.highlights || []).map(h => `<span class="badge-info">★ ${escapeHtml(h)}</span>`).join('');
 
-        const skillChips = (job.required_skills || []).map(s => {
+        const reqSkills = Array.isArray(job.required_skills) ? job.required_skills : [];
+        const visibleSkills = reqSkills.slice(0, 4).map(s => {
             const isOwned = (matchInfo.matchedSkills || []).some(ms => ms.toLowerCase() === s.toLowerCase());
             return `<span class="skill-chip ${isOwned ? 'skill-chip-owned' : ''}">${escapeHtml(s)} ${isOwned ? '<i class="fas fa-check" style="margin-left:3px;"></i>' : ''}</span>`;
         }).join('');
+        const extraSkills = reqSkills.length > 4 ? `<span class="badge-neutral">+${reqSkills.length - 4} more</span>` : '';
+        const skillChips = visibleSkills + extraSkills;
 
         const blockReasonHtml = !elig.eligible && elig.reasons?.length
-            ? `<div style="margin-top:8px;padding:8px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;font-size:0.76rem;color:#991b1b;">
+            ? `<div class="job-block-note">
                 <strong>Blocked:</strong> ${escapeHtml(elig.reasons[0])}${elig.reasons.length > 1 ? ` (+${elig.reasons.length - 1} more)` : ''}
                </div>`
             : '';
@@ -335,9 +383,9 @@ function renderJobCards(jobs, container, showBookmark = false) {
         if (isApplied) {
             applyBtn = `<button class="btn applied-btn" disabled><i class="fas fa-check-circle"></i> Applied</button>`;
         } else if (!elig.eligible) {
-            applyBtn = `<button class="btn" disabled style="background:#e2e8f0;color:#64748b;cursor:not-allowed;width:100%;justify-content:center;margin-top:auto;"><i class="fas fa-lock"></i> Ineligible</button>`;
+            applyBtn = `<button class="btn btn-disabled" disabled style="width:100%;justify-content:center;margin-top:auto;"><i class="fas fa-lock"></i> Ineligible</button>`;
         } else {
-            applyBtn = `<button class="btn btn-primary apply-btn" onclick="applyJob('${job.id}')">Apply Now <i class="fas fa-arrow-right"></i></button>`;
+            applyBtn = `<button class="btn apply-btn" onclick="applyJob('${job.id}')">Apply Now <i class="fas fa-arrow-right"></i></button>`;
         }
 
         const bookmarkIcon = showBookmark
@@ -346,9 +394,14 @@ function renderJobCards(jobs, container, showBookmark = false) {
                </button>`
             : '';
 
+        const stipDisplay = escapeHtml(job.stipend || (job.package_lpa ? job.package_lpa + ' LPA' : 'N/A'));
+        const durDisplay = escapeHtml(job.duration || 'Full-time');
+        const modeDisplay = escapeHtml(job.mode || 'On-site');
+        const aggDisplay = `≥ ${job.min_aggregate_pct ?? 60}%`;
+
         return `
             <div class="job-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                         ${eligBadge}
                         ${matchBadge}
@@ -361,14 +414,17 @@ function renderJobCards(jobs, container, showBookmark = false) {
                 <div class="job-content">
                     <div class="job-role">${escapeHtml(job.role_title)}</div>
                     <div class="job-company"><i class="fas fa-building"></i> ${escapeHtml(job.company_name)}</div>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-                        <span class="info-chip"><i class="fas fa-wallet"></i> ${escapeHtml(job.stipend || (job.package_lpa ? job.package_lpa + ' LPA' : 'N/A'))}</span>
-                        <span class="info-chip"><i class="fas fa-clock"></i> ${escapeHtml(job.duration || 'Full-time')}</span>
-                        <span class="info-chip"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(job.mode || 'On-site')}</span>
-                        <span class="info-chip"><i class="fas fa-percent"></i> >= ${job.min_aggregate_pct ?? 60}%</span>
+                    <div class="job-meta-line">
+                        <span class="job-meta-item"><i class="fas fa-wallet"></i> ${stipDisplay}</span>
+                        <span>·</span>
+                        <span class="job-meta-item"><i class="fas fa-clock"></i> ${durDisplay}</span>
+                        <span>·</span>
+                        <span class="job-meta-item"><i class="fas fa-map-marker-alt"></i> ${modeDisplay}</span>
+                        <span>·</span>
+                        <span class="job-meta-item">Agg ${aggDisplay}</span>
                     </div>
-                    ${expPills ? `<div style="margin-bottom:8px;">${expPills}</div>` : ''}
-                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">${skillChips || '<span style="color:#94a3b8;font-size:0.8rem;">No skills listed</span>'}</div>
+                    ${expPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">${expPills}</div>` : ''}
+                    <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">${skillChips || '<span style="color:var(--text-muted);font-size:0.78rem;">No mandatory skills listed</span>'}</div>
                     ${blockReasonHtml}
                 </div>
                 ${applyBtn}
@@ -877,7 +933,7 @@ function renderResumeLists() {
     const cDiv = document.getElementById('resCertificationsList');
     if (cDiv) {
         cDiv.innerHTML = resumeState.certifications.map((c, i) => `
-            <div class="dyn-item-card" style="display:grid;grid-template-columns:1fr 1fr 90px auto;gap:8px;align-items:center;">
+            <div class="dyn-item-card dyn-row-4">
                 <input class="form-input" placeholder="Certification Name" value="${escapeHtml(c.name || '')}" oninput="updateResumeItemField('certifications', ${i}, 'name', this.value)">
                 <input class="form-input" placeholder="Issuer" value="${escapeHtml(c.issuer || '')}" oninput="updateResumeItemField('certifications', ${i}, 'issuer', this.value)">
                 <input class="form-input" placeholder="Year" value="${escapeHtml(c.year || '')}" oninput="updateResumeItemField('certifications', ${i}, 'year', this.value)">
@@ -889,7 +945,7 @@ function renderResumeLists() {
     const aDiv = document.getElementById('resAchievementsList');
     if (aDiv) {
         aDiv.innerHTML = resumeState.achievements.map((a, i) => `
-            <div class="dyn-item-card" style="display:grid;grid-template-columns:1fr 90px 1fr auto;gap:8px;align-items:center;">
+            <div class="dyn-item-card dyn-row-4-alt">
                 <input class="form-input" placeholder="Achievement Title" value="${escapeHtml(a.title || '')}" oninput="updateResumeItemField('achievements', ${i}, 'title', this.value)">
                 <input class="form-input" placeholder="Year" value="${escapeHtml(a.year || '')}" oninput="updateResumeItemField('achievements', ${i}, 'year', this.value)">
                 <input class="form-input" placeholder="Details" value="${escapeHtml(a.description || '')}" oninput="updateResumeItemField('achievements', ${i}, 'description', this.value)">
@@ -1273,10 +1329,10 @@ async function loadTrainingAndAssessments() {
 
         const sum = aJson.summary || {};
         document.getElementById('studentAssessSummary').innerHTML = `
-            <div class="stat-card"><div class="stat-icon" style="background:#eff6ff;color:#1e40af;"><i class="fas fa-user-tie"></i></div><div><div class="stat-number">${sum.best_interview_pct ?? 0}%</div><div class="stat-label">Best Interview %</div></div></div>
-            <div class="stat-card"><div class="stat-icon" style="background:#f0fdf4;color:#16a34a;"><i class="fas fa-language"></i></div><div><div class="stat-number">${sum.language_pct ?? '—'}%</div><div class="stat-label">Language &amp; Soft-Skills</div></div></div>
-            <div class="stat-card"><div class="stat-icon" style="background:#fef3c7;color:#d97706;"><i class="fas fa-calculator"></i></div><div><div class="stat-number">${sum.aptitude_avg ?? 0}%</div><div class="stat-label">Aptitude Avg (${sum.aptitude_count || 0})</div></div></div>
-            <div class="stat-card"><div class="stat-icon" style="background:#ecfdf3;color:#25a244;"><i class="fas fa-award"></i></div><div><div class="stat-number">${sum.grooming_completed ? 'Yes' : 'No'}</div><div class="stat-label">Grooming Completed</div></div></div>
+            <div class="stat-card"><div class="stat-icon stat-icon-blue"><i class="fas fa-user-tie"></i></div><div><div class="stat-number tabular-nums">${sum.best_interview_pct ?? 0}%</div><div class="stat-label">Best Interview %</div></div></div>
+            <div class="stat-card"><div class="stat-icon stat-icon-ok"><i class="fas fa-language"></i></div><div><div class="stat-number tabular-nums">${sum.language_pct ?? '—'}%</div><div class="stat-label">Language &amp; Soft-Skills</div></div></div>
+            <div class="stat-card"><div class="stat-icon stat-icon-warn"><i class="fas fa-calculator"></i></div><div><div class="stat-number tabular-nums">${sum.aptitude_avg ?? 0}%</div><div class="stat-label">Aptitude Avg (${sum.aptitude_count || 0})</div></div></div>
+            <div class="stat-card"><div class="stat-icon stat-icon-ok"><i class="fas fa-award"></i></div><div><div class="stat-number">${sum.grooming_completed ? 'Yes' : 'No'}</div><div class="stat-label">Grooming Completed</div></div></div>
         `;
 
         const needs = Array.isArray(tJson.needs) ? tJson.needs : [];
@@ -1290,11 +1346,11 @@ async function loadTrainingAndAssessments() {
                 <tr>
                     <td><strong>${escapeHtml(e.title)}</strong></td>
                     <td><span class="tag">${escapeHtml(e.category)}</span></td>
-                    <td>${e.schedule_datetime ? new Date(e.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br><span style="font-size:0.78rem;color:#64748b;">${escapeHtml(e.venue || '')}</span></td>
+                    <td>${e.schedule_datetime ? new Date(e.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br><span style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(e.venue || '')}</span></td>
                     <td style="font-size:0.82rem;">${escapeHtml(e.assignment_source)} — ${escapeHtml(e.trigger_reason)}</td>
                     <td><span class="elig-pill ${e.attendance_status === 'Completed' || e.attendance_status === 'Attended' ? 'elig-ok' : 'elig-no'}">${escapeHtml(e.attendance_status)}</span></td>
                 </tr>`).join('')
-            : '<tr><td colspan="5" style="text-align:center;padding:2rem;color:#94a3b8;">No training sessions assigned yet.</td></tr>';
+            : '<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text-muted);">No training sessions assigned yet.</td></tr>';
 
         const rows = Array.isArray(aJson.data) ? aJson.data : [];
         document.getElementById('studentAssessmentRows').innerHTML = rows.length
@@ -1306,9 +1362,9 @@ async function loadTrainingAndAssessments() {
                     <td><b>${r.percentage}%</b></td>
                     <td><span class="elig-pill ${r.passed ? 'elig-ok' : 'elig-no'}">${r.passed ? 'Passed' : 'Needs Improvement'}</span></td>
                     <td>${r.conducted_on || '—'}</td>
-                    <td style="font-size:0.82rem;color:#64748b;">${escapeHtml(r.remarks || '—')}</td>
+                    <td style="font-size:0.82rem;color:var(--text-muted);">${escapeHtml(r.remarks || '—')}</td>
                 </tr>`).join('')
-            : '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#94a3b8;">No assessment scores recorded yet.</td></tr>';
+            : '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text-muted);">No assessment scores recorded yet.</td></tr>';
     } catch (_) {
         showToast('Failed to load assessments & training.', 'error');
     }
@@ -1325,7 +1381,7 @@ async function loadStudentVisits() {
         const json = await safeJson(res);
         const visits = Array.isArray(json.data) ? json.data : [];
         if (!visits.length) {
-            grid.innerHTML = '<div class="empty-state"><i class="fas fa-industry" style="font-size:3rem;color:#cbd5e1;"></i><p>No industrial visits scheduled for this year yet.</p></div>';
+            grid.innerHTML = '<div class="empty-state"><i class="fas fa-industry" style="font-size:3rem;color:var(--text-muted);"></i><p>No industrial visits scheduled for this year yet.</p></div>';
             return;
         }
 
@@ -1338,28 +1394,28 @@ async function loadStudentVisits() {
             <div class="job-card">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                     <span class="tag">${escapeHtml(v.status)}</span>
-                    <span style="font-size:0.78rem;color:#64748b;">Seats: <b>${v.registered_count}${v.max_capacity ? '/' + v.max_capacity : ''}</b></span>
+                    <span style="font-size:0.78rem;color:var(--text-muted);">Seats: <b>${v.registered_count}${v.max_capacity ? '/' + v.max_capacity : ''}</b></span>
                 </div>
                 <div class="job-content">
                     <div class="job-role">${escapeHtml(v.company_name)}</div>
                     <div class="job-company">${escapeHtml(v.industry_domain || 'Industry Exposure')}</div>
-                    <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
-                        <div><i class="fas fa-calendar"></i> ${new Date(v.visit_date).toLocaleString('en-IN')}</div>
-                        <div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(v.venue)}</div>
-                        ${v.rsvp_deadline ? `<div><i class="fas fa-hourglass-end"></i> RSVP by ${new Date(v.rsvp_deadline).toLocaleString('en-IN')}</div>` : ''}
+                    <div class="job-meta-line" style="flex-direction:column;align-items:flex-start;gap:4px;">
+                        <span><i class="fas fa-calendar"></i> ${new Date(v.visit_date).toLocaleString('en-IN')}</span>
+                        <span><i class="fas fa-map-marker-alt"></i> ${escapeHtml(v.venue)}</span>
+                        ${v.rsvp_deadline ? `<span><i class="fas fa-hourglass-end"></i> RSVP by ${new Date(v.rsvp_deadline).toLocaleString('en-IN')}</span>` : ''}
                     </div>
-                    ${v.itinerary ? `<p style="font-size:0.8rem;color:#64748b;margin-bottom:10px;">${escapeHtml(v.itinerary)}</p>` : ''}
+                    ${v.itinerary ? `<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px;">${escapeHtml(v.itinerary)}</p>` : ''}
                     ${isRegistered ? `<div style="margin-bottom:8px;"><span class="elig-pill elig-ok">Registered (Attendance: ${escapeHtml(reg.attendance_status)})</span></div>` : ''}
                 </div>
                 ${v.status === 'Scheduled' && !deadlinePassed ? (
                     isRegistered
                         ? `<button class="btn btn-outline" style="width:100%;justify-content:center;margin-top:auto;" onclick="cancelVisitRsvp('${v.id}')">Cancel RSVP</button>`
                         : `<button class="btn btn-primary apply-btn" ${full ? 'disabled' : ''} onclick="rsvpVisit('${v.id}')">${full ? 'Capacity Full' : 'RSVP / Register'}</button>`
-                ) : `<button class="btn" disabled style="width:100%;justify-content:center;margin-top:auto;background:#e2e8f0;color:#64748b;">RSVP Closed</button>`}
+                ) : `<button class="btn btn-disabled" disabled style="width:100%;justify-content:center;margin-top:auto;">RSVP Closed</button>`}
             </div>`;
         }).join('');
     } catch (_) {
-        grid.innerHTML = '<div class="empty-state" style="color:#ef4444;">Failed to load industrial visits.</div>';
+        grid.innerHTML = '<div class="empty-state" style="color:var(--danger);">Failed to load industrial visits.</div>';
     }
 }
 

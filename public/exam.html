@@ -7,11 +7,11 @@
     <title>Exam Section Portal – Placement Tracker</title>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         .folder-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
             gap: 1.25rem;
         }
         .year-folder-card {
@@ -41,7 +41,7 @@
         }
         .filter-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
             gap: 10px;
             margin-bottom: 1rem;
         }
@@ -54,9 +54,9 @@
             font-size: 0.75rem;
             font-weight: 600;
         }
-        .st-verified { background: #dcfce7; color: #166534; }
-        .st-pending { background: #fef3c7; color: #92400e; }
-        .st-rejected { background: #fee2e2; color: #991b1b; }
+        .st-verified { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+        .st-pending { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+        .st-rejected { background: var(--danger-bg); color: var(--danger-text); border: 1px solid var(--danger-border); }
         .toast-wrap {
             position: fixed;
             top: 76px;
@@ -69,13 +69,22 @@
         .csv-err-list {
             max-height: 200px;
             overflow-y: auto;
-            background: #fef2f2;
-            border: 1px solid #fca5a5;
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
             border-radius: 8px;
             padding: 10px 14px;
             margin-top: 10px;
             font-size: 0.82rem;
-            color: #991b1b;
+            color: var(--danger-text);
+        }
+        .exam-split-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 1.25rem;
+            align-items: start;
+        }
+        @media (max-width: 1024px) {
+            .exam-split-grid { grid-template-columns: 1fr; }
         }
     </style>
 </head>
@@ -84,22 +93,44 @@
     <div id="examToast" class="toast-wrap"></div>
 
     <div class="mobile-topbar">
+        <button class="hamburger-btn" onclick="toggleExamSidebar()" aria-label="Open menu">
+            <i class="fas fa-bars"></i>
+        </button>
         <div class="brand" style="margin:0;padding:0;">
             <i class="fas fa-stamp"></i>
             <span>Exam Section</span>
         </div>
-        <button class="hamburger-btn" onclick="logout()" title="Logout"><i class="fas fa-sign-out-alt"></i></button>
+        <div class="mobile-topbar-actions">
+            <button class="hamburger-btn" onclick="toggleExamDark()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"><i class="fas fa-moon"></i></button>
+            <button class="hamburger-btn" onclick="logout()" title="Logout" aria-label="Logout"><i class="fas fa-sign-out-alt"></i></button>
+        </div>
     </div>
 
+    <div class="sidebar-overlay" id="examSidebarOverlay" onclick="closeExamSidebar()"></div>
+
     <div class="dashboard-container">
-        <aside class="sidebar">
+        <aside class="sidebar" id="examSidebar">
+            <button class="sidebar-close-btn" onclick="closeExamSidebar()" aria-label="Close menu"><i class="fas fa-times"></i></button>
             <div class="brand">
                 <i class="fas fa-stamp"></i>
                 <span>Exam Section <span style="color:var(--primary)">Portal</span></span>
             </div>
             <ul class="nav-links">
-                <li class="nav-item active" onclick="showFolderDirectory()">
+                <li class="nav-item active" id="enav-overview" onclick="switchExamTab('overview')">
+                    <i class="fas fa-chart-pie"></i> Overview
+                </li>
+                <li class="nav-item" id="enav-queue" onclick="switchExamTab('queue')">
+                    <i class="fas fa-list-check"></i> Verification Queue
+                    <span id="examPendingBadge" class="nav-badge hidden" style="background:var(--accent);">0</span>
+                </li>
+                <li class="nav-item" id="enav-ledger" onclick="switchExamTab('ledger')">
+                    <i class="fas fa-file-csv"></i> CSV &amp; Ledger
+                </li>
+                <li class="nav-item" id="enav-folders" onclick="switchExamTab('folders')">
                     <i class="fas fa-folder-open"></i> Academic Years
+                </li>
+                <li class="nav-item" id="enav-audit" onclick="switchExamTab('audit')">
+                    <i class="fas fa-history"></i> Audit Trail
                 </li>
             </ul>
             <div class="dark-toggle" onclick="toggleExamDark()">
@@ -107,10 +138,10 @@
                 <span id="examDarkLabel">Dark Mode</span>
             </div>
             <div class="user-profile">
-                <div class="user-avatar" style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">E</div>
-                <div style="margin-left:10px;">
-                    <div style="font-weight:600;" id="examUserName">Exam Officer</div>
-                    <div style="font-size:0.8rem;color:#6b7280;cursor:pointer;" onclick="logout()">
+                <div class="user-avatar" style="background:var(--blue);">E</div>
+                <div style="margin-left:10px;overflow:hidden;min-width:0;flex:1;">
+                    <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="examUserName">Exam Officer</div>
+                    <div style="font-size:0.8rem;color:rgba(255,255,255,0.68);cursor:pointer;" onclick="logout()">
                         <i class="fas fa-sign-out-alt"></i> Logout
                     </div>
                 </div>
@@ -118,13 +149,247 @@
         </aside>
 
         <main class="main-content">
-            <!-- STEP 1: ACADEMIC YEAR FOLDER DIRECTORY -->
-            <div id="view-folders">
+            <!-- PERSISTENT ACADEMIC YEAR BAR -->
+            <div class="breadcrumb-bar card" style="padding:10px 14px;margin-bottom:1.25rem;flex-direction:row;">
+                <i class="fas fa-stamp" style="color:var(--primary);"></i>
+                <span style="font-size:0.86rem;font-weight:600;">Exam Cell Workspace:</span>
+                <select id="examGlobalYearSelect" class="filter-select" style="width:auto;min-width:140px;" onchange="onExamYearSelect()"></select>
+                <span id="workspaceActiveBadge" class="tag hidden">Active Year</span>
+                <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+                    <button class="btn btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="switchExamTab('queue', {status: 'Pending'})">
+                        <i class="fas fa-clock"></i> Review Pending Queue
+                    </button>
+                    <button class="btn btn-primary" id="btnOpenCsvModal" style="padding:6px 12px;font-size:0.8rem;" onclick="openCsvModal()">
+                        <i class="fas fa-file-csv"></i> Bulk Import Marks
+                    </button>
+                </div>
+            </div>
+
+            <!-- ========== TAB 1: EXAM CONTROL OVERVIEW ========== -->
+            <div id="etab-overview">
+                <div class="header">
+                    <div>
+                        <h1>Exam Section Verification Overview <span id="ovYearPill" class="tag" style="vertical-align:middle;"></span></h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">
+                            Real-time marks verification status, branch completion progress, ATKT summary, and pending queue.
+                        </p>
+                    </div>
+                    <button class="btn btn-outline" onclick="loadExamOverview()">
+                        <i class="fas fa-sync"></i> Refresh Overview
+                    </button>
+                </div>
+
+                <div class="admin-stat-bar">
+                    <div class="admin-stat"><div class="asi stat-icon-blue"><i class="fas fa-users"></i></div><div><p>Enrolled Students</p><h3 id="ovTotalStu" class="tabular-nums">—</h3></div></div>
+                    <div class="admin-stat" style="border-left-color:var(--accent);cursor:pointer;" onclick="switchExamTab('queue', {status:'Pending'})"><div class="asi stat-icon-warn"><i class="fas fa-hourglass-half"></i></div><div><p>Pending Verification</p><h3 id="ovPendingStu" class="tabular-nums">—</h3></div></div>
+                    <div class="admin-stat" style="border-left-color:var(--primary);"><div class="asi stat-icon-ok"><i class="fas fa-lock"></i></div><div><p>Verified &amp; Locked</p><h3 id="ovVerifiedStu" class="tabular-nums">—</h3></div></div>
+                    <div class="admin-stat" style="border-left-color:var(--danger);"><div class="asi" style="background:var(--danger-bg);color:var(--danger-text);"><i class="fas fa-exclamation-triangle"></i></div><div><p>Rejected / Carrying ATKT</p><h3 id="ovRiskStu" class="tabular-nums">—</h3></div></div>
+                </div>
+
+                <div class="card" style="padding:1.15rem 1.4rem;margin-bottom:1.25rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                        <span style="font-weight:700;font-size:0.92rem;">Cohort Verification Completion</span>
+                        <span id="ovMetaSummary" style="font-size:0.82rem;color:var(--text-muted);"></span>
+                    </div>
+                    <div class="progress-bar-track">
+                        <div class="progress-bar-fill" id="ovProgressBar" style="width:0%;"></div>
+                    </div>
+                </div>
+
+                <div class="exam-split-grid">
+                    <div class="card" style="padding:0;">
+                        <div class="section-header-wrap" style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);">
+                            <h3 style="font-size:1rem;">Department-wise Verification Matrix</h3>
+                            <span style="font-size:0.78rem;color:var(--text-muted);">Click a branch to inspect</span>
+                        </div>
+                        <div class="table-responsive table-responsive-compact">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Branch</th>
+                                        <th>Total</th>
+                                        <th>Verified</th>
+                                        <th>Pending</th>
+                                        <th>Rejected</th>
+                                        <th>ATKT</th>
+                                        <th>Avg CGPA</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ovBranchRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card" style="padding:0;">
+                        <div class="section-header-wrap" style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);">
+                            <h3 style="font-size:1rem;">Priority Action Queue</h3>
+                            <button class="btn btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="switchExamTab('queue', {status:'Pending'})">View All →</button>
+                        </div>
+                        <div id="ovPriorityList" style="padding:0.75rem 1.25rem;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========== TAB 2: VERIFICATION QUEUE WORKSPACE ========== -->
+            <div id="etab-queue" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Student Verification Queue <span id="workspaceYearTitle" class="tag" style="vertical-align:middle;"></span></h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Inspect, verify &amp; lock, reject with discrepancies, or bulk-verify student academic records.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="btn btn-outline" onclick="exportExamCsv(true)">
+                            <i class="fas fa-download"></i> Export Filtered CSV
+                        </button>
+                        <button class="btn btn-outline" onclick="loadExamStudents(examCurrentPage)">
+                            <i class="fas fa-sync"></i> Refresh
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-bottom:1.25rem;padding:1.15rem;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('all')">All Records</button>
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('Pending')">Pending Review</button>
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('Verified')">Verified &amp; Locked</button>
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('Rejected')">Rejected</button>
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('atkt')">Carrying ATKT</button>
+                        <button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:0.78rem;" onclick="applyQueuePreset('dse')">DSE Only</button>
+                    </div>
+
+                    <div class="filter-grid">
+                        <input type="text" id="examSearch" class="form-input" placeholder="Search name, email, roll no..." oninput="loadExamStudentsDebounced()">
+                        <select id="examBranchFilter" class="filter-select" onchange="loadExamStudents(1)">
+                            <option value="">All Branches</option>
+                        </select>
+                        <select id="examYearFilter" class="filter-select" onchange="loadExamStudents(1)">
+                            <option value="">All Study Years</option>
+                            <option value="1">1st Year</option>
+                            <option value="2">2nd Year</option>
+                            <option value="3">3rd Year</option>
+                            <option value="4">4th Year</option>
+                        </select>
+                        <select id="examDseFilter" class="filter-select" onchange="loadExamStudents(1)">
+                            <option value="">All Admission Types</option>
+                            <option value="false">Regular (12th)</option>
+                            <option value="true">DSE (Diploma)</option>
+                        </select>
+                        <select id="examStatusFilter" class="filter-select" onchange="loadExamStudents(1)">
+                            <option value="">All Verification Statuses</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Verified">Verified &amp; Locked</option>
+                            <option value="Rejected">Rejected</option>
+                        </select>
+                        <select id="examAtktFilter" class="filter-select" onchange="loadExamStudents(1)">
+                            <option value="">All ATKT</option>
+                            <option value="zero">0 ATKTs Only</option>
+                            <option value="carrying">Carrying ATKT (&gt; 0)</option>
+                        </select>
+                    </div>
+
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:8px;border-top:1px solid var(--border);">
+                        <div id="examQueueStats" style="font-size:0.84rem;color:var(--text-muted);"></div>
+                        <div id="examBulkBar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span id="examSelectedCount" style="font-size:0.82rem;color:var(--text-muted);font-weight:600;">0 selected</span>
+                            <button type="button" id="btnBulkVerify" class="btn btn-primary" style="padding:6px 12px;font-size:0.8rem;" onclick="bulkVerifySelected()">
+                                <i class="fas fa-lock"></i> Bulk Verify &amp; Lock Selected
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="padding:0;">
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th><input type="checkbox" id="examSelectAll" onchange="toggleSelectAllExam(this.checked)"></th>
+                                    <th>Student</th>
+                                    <th>Branch / Yr</th>
+                                    <th>Type</th>
+                                    <th>10th %</th>
+                                    <th>12th / Dip %</th>
+                                    <th>Aggregate %</th>
+                                    <th>CGPA</th>
+                                    <th>ATKT</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="examStudentRows"></tbody>
+                        </table>
+                    </div>
+                    <div id="examPaginationBar" class="pagination-bar"></div>
+                </div>
+            </div>
+
+            <!-- ========== TAB 3: BULK CSV & LEDGER ========== -->
+            <div id="etab-ledger" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Bulk University Marks Import &amp; Official Ledger</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Two-phase dry-run CSV import, pending marks sheets for grading, and official college ledger exports.</p>
+                    </div>
+                </div>
+                <div class="form-grid">
+                    <div class="card">
+                        <h3 style="margin-bottom:8px;"><i class="fas fa-upload" style="color:var(--primary);margin-right:6px;"></i>Import Official Marks (CSV)</h3>
+                        <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:12px;">
+                            Two-phase validation: if any row fails validation (e.g. out-of-range marks or missing DSE diploma %), zero rows are changed.
+                        </p>
+                        <div class="form-group">
+                            <input type="file" id="ledgerCsvFile" accept=".csv" class="form-input">
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;margin-bottom:14px;">
+                            <input type="checkbox" id="ledgerCsvVerifyLock" checked>
+                            Automatically Verify &amp; Lock imported records
+                        </label>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-primary" onclick="uploadExamCsvFromTab()">
+                                <i class="fas fa-file-import"></i> Validate &amp; Import CSV
+                            </button>
+                            <button type="button" class="btn btn-outline" onclick="downloadSampleExamTemplate()">
+                                <i class="fas fa-file-code"></i> Blank CSV Template
+                            </button>
+                        </div>
+                        <div id="ledgerCsvErrors" class="csv-err-list hidden"></div>
+                    </div>
+
+                    <div class="card">
+                        <h3 style="margin-bottom:8px;"><i class="fas fa-file-excel" style="color:var(--primary);margin-right:6px;"></i>Export Official Exam Ledger</h3>
+                        <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:12px;">
+                            Export student lists for university result entry, department HOD sign-off, or NAAC/NBA records. Exported Pending sheets can be edited and re-imported directly.
+                        </p>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label">Filter Branch</label>
+                                <select id="ledgerBranchFilter" class="form-input"><option value="">All Branches</option></select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Filter Status</label>
+                                <select id="ledgerStatusFilter" class="form-input">
+                                    <option value="">All Statuses</option>
+                                    <option value="Pending">Pending Only (For Entry)</option>
+                                    <option value="Verified">Verified Only (Official)</option>
+                                    <option value="Rejected">Rejected Only</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="exportExamCsv(false)">
+                            <i class="fas fa-download"></i> Download Official Marks Ledger CSV
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========== TAB 4: ACADEMIC YEAR FOLDERS ========== -->
+            <div id="etab-folders" class="hidden">
                 <div class="header">
                     <div>
                         <h1>Academic Year Folder Directory</h1>
                         <p style="color:var(--text-muted);font-size:0.9rem;margin-top:4px;">
-                            Select an Academic Year folder to inspect, edit, verify &amp; lock official student marks.
+                            Select any Academic Year folder to inspect its verification queue or review historical locked records.
                         </p>
                     </div>
                     <button class="btn btn-outline" onclick="loadExamFolders()">
@@ -134,76 +399,32 @@
                 <div id="examFoldersGrid" class="folder-grid"></div>
             </div>
 
-            <!-- STEP 2: VERIFICATION QUEUE WORKSPACE -->
-            <div id="view-workspace" class="hidden">
-                <div class="breadcrumb-bar">
-                    <button class="btn btn-outline" onclick="showFolderDirectory()">
-                        <i class="fas fa-arrow-left"></i> Academic Years
+            <!-- ========== TAB 5: EXAM SECTION AUDIT TRAIL ========== -->
+            <div id="etab-audit" class="hidden">
+                <div class="header">
+                    <div>
+                        <h1>Exam Section Audit Trail</h1>
+                        <p style="color:var(--text-muted);font-size:0.88rem;margin-top:4px;">Immutable log of marks verifications, rejections, unlocks, CSV bulk imports, and career track overrides.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="loadExamAuditLogs()">
+                        <i class="fas fa-sync"></i> Refresh
                     </button>
-                    <span style="color:var(--text-muted);">/</span>
-                    <h2 id="workspaceYearTitle" style="font-size:1.3rem;">2026-27</h2>
-                    <span id="workspaceActiveBadge" class="tag hidden">Active Year</span>
-                    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
-                        <button class="btn btn-primary" id="btnOpenCsvModal" onclick="openCsvModal()">
-                            <i class="fas fa-file-csv"></i> Bulk Import Marks CSV
-                        </button>
-                        <button class="btn btn-outline" onclick="loadExamStudents()">
-                            <i class="fas fa-sync"></i> Refresh
-                        </button>
-                    </div>
                 </div>
-
-                <div class="card" style="margin-bottom:1.25rem;padding:1.2rem;">
-                    <div class="filter-grid">
-                        <input type="text" id="examSearch" class="form-input" placeholder="Search name, email, roll no..." oninput="loadExamStudentsDebounced()">
-                        <select id="examBranchFilter" class="filter-select" onchange="loadExamStudents()">
-                            <option value="">All Branches</option>
-                        </select>
-                        <select id="examYearFilter" class="filter-select" onchange="loadExamStudents()">
-                            <option value="">All Study Years</option>
-                            <option value="1">1st Year</option>
-                            <option value="2">2nd Year</option>
-                            <option value="3">3rd Year</option>
-                            <option value="4">4th Year</option>
-                        </select>
-                        <select id="examDseFilter" class="filter-select" onchange="loadExamStudents()">
-                            <option value="">All Admission Types</option>
-                            <option value="false">Regular (12th)</option>
-                            <option value="true">DSE (Diploma)</option>
-                        </select>
-                        <select id="examStatusFilter" class="filter-select" onchange="loadExamStudents()">
-                            <option value="">All Verification Statuses</option>
-                            <option value="Pending">Pending</option>
-                            <option value="Verified">Verified &amp; Locked</option>
-                            <option value="Rejected">Rejected</option>
-                        </select>
-                        <select id="examAtktFilter" class="filter-select" onchange="loadExamStudents()">
-                            <option value="">All ATKT</option>
-                            <option value="zero">0 ATKTs Only</option>
-                            <option value="carrying">Carrying ATKT (&gt; 0)</option>
-                        </select>
+                <div class="card" style="padding:0;">
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Officer</th>
+                                    <th>Action</th>
+                                    <th>Entity</th>
+                                    <th>Remark / Details</th>
+                                </tr>
+                            </thead>
+                            <tbody id="examAuditRows"></tbody>
+                        </table>
                     </div>
-                    <div id="examQueueStats" style="font-size:0.85rem;color:var(--text-muted);"></div>
-                </div>
-
-                <div class="card" style="padding:0;overflow-x:auto;">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Student</th>
-                                <th>Branch / Yr</th>
-                                <th>Type</th>
-                                <th>10th %</th>
-                                <th>12th / Dip %</th>
-                                <th>Aggregate %</th>
-                                <th>CGPA</th>
-                                <th>ATKT</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="examStudentRows"></tbody>
-                    </table>
                 </div>
             </div>
         </main>
@@ -282,7 +503,7 @@
                     <button type="button" class="btn btn-primary" onclick="submitExamAction('verify')">
                         <i class="fas fa-lock"></i> Verify &amp; Lock
                     </button>
-                    <button type="button" class="btn btn-outline" style="color:#dc2626;border-color:#fca5a5;" onclick="submitExamAction('reject')">
+                    <button type="button" class="btn btn-outline" style="color:var(--danger-text);border-color:var(--danger-border);" onclick="submitExamAction('reject')">
                         <i class="fas fa-times-circle"></i> Reject with Remark
                     </button>
                     <button type="button" class="btn btn-outline" onclick="submitExamAction('unlock')">
@@ -293,6 +514,20 @@
                     </button>
                 </div>
             </form>
+            <hr style="border:none;border-top:1px solid var(--border);margin:1rem 0;">
+            <div>
+                <h4 style="font-size:0.9rem;margin-bottom:8px;"><i class="fas fa-exchange-alt" style="color:var(--primary);"></i> Update Locked Career Track</h4>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <select id="inspCareerTrack" class="filter-select" style="flex:1;min-width:160px;">
+                        <option value="Placement">Placement</option>
+                        <option value="Higher Studies">Higher Studies</option>
+                        <option value="Startup">Startup</option>
+                        <option value="Already Employed">Already Employed (auto-withdraws Applied apps)</option>
+                    </select>
+                    <input type="text" id="inspTrackReason" class="form-input" style="flex:1;min-width:min(100%,180px);" placeholder="Reason for track change">
+                    <button type="button" class="btn btn-outline" onclick="updateExamCareerTrack()">Update Track</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -322,6 +557,25 @@
 
     <script src="js/config.js"></script>
     <script src="js/exam.js"></script>
+    <script>
+        function toggleExamSidebar() {
+            const s = document.getElementById('examSidebar');
+            const o = document.getElementById('examSidebarOverlay');
+            s.classList.toggle('open'); o.classList.toggle('open');
+            document.body.style.overflow = s.classList.contains('open') ? 'hidden' : '';
+        }
+        function closeExamSidebar() {
+            const s = document.getElementById('examSidebar');
+            const o = document.getElementById('examSidebarOverlay');
+            s.classList.remove('open'); o.classList.remove('open');
+            document.body.style.overflow = '';
+        }
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                if (window.innerWidth <= 1120) closeExamSidebar();
+            });
+        });
+    </script>
 </body>
 
 </html>

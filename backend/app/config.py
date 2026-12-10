@@ -56,12 +56,19 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip().strip('"').strip("'")
 SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "resumes").strip().strip('"').strip("'")
 
 # Security / JWT
-JWT_SECRET = os.getenv(
-    "JWT_SECRET",
-    "super_secret_random_string_min_32_characters_long_for_security"
-).strip().strip('"').strip("'")
+DEFAULT_JWT_FALLBACK = "super_secret_random_string_min_32_characters_long_for_security"
+JWT_SECRET = os.getenv("JWT_SECRET", DEFAULT_JWT_FALLBACK).strip().strip('"').strip("'")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_SECONDS = 7 * 24 * 60 * 60  # 7 days
+
+# Domain allowlist for self-registration (comma-separated, e.g. "college.edu,ac.in"; empty = allow any)
+ALLOWED_EMAIL_DOMAINS = [
+    d.strip().lower().lstrip("@")
+    for d in os.getenv("ALLOWED_EMAIL_DOMAINS", "").split(",")
+    if d.strip()
+]
+DISABLE_DEFAULT_USER_SEED = os.getenv("DISABLE_DEFAULT_USER_SEED", "false").strip().lower() in ("1", "true", "yes")
+STRICT_SECURITY = os.getenv("STRICT_SECURITY", "false").strip().lower() in ("1", "true", "yes")
 
 # Gemini AI API
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'")
@@ -76,6 +83,12 @@ EMAIL_PASS = os.getenv("EMAIL_PASS", "").strip()
 PORT = int(os.getenv("PORT", "8080"))
 APP_URL = os.getenv("APP_URL", f"http://localhost:{PORT}").strip().rstrip("/")
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+
+if ENVIRONMENT == "production" and (JWT_SECRET == DEFAULT_JWT_FALLBACK or len(JWT_SECRET) < 32):
+    msg = "SECURITY WARNING: Production environment is using default or weak JWT_SECRET! Set a strong >=32-char JWT_SECRET in .env."
+    print(msg)
+    if STRICT_SECURITY:
+        raise RuntimeError(msg)
 
 _raw_origins = os.getenv("ALLOWED_ORIGINS", "").strip()
 if _raw_origins:

@@ -20,6 +20,10 @@ let allAppsCache = [];
 let allRankingsCache = [];
 let rubricsCache = {};
 let selectedStudentIds = new Set();
+let studentPage = 1;
+let appPage = 1;
+let rankPage = 1;
+const adminPageSize = 50;
 
 function escapeAdmin(str) {
     if (str === null || str === undefined) return '';
@@ -48,8 +52,7 @@ function adminToggleDark() {
 }
 
 function logout() {
-    localStorage.clear();
-    window.location.href = 'index.html';
+    logoutWithRevocation();
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -59,6 +62,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('darkIcon').className = 'fas fa-sun';
         document.getElementById('darkLabel').textContent = 'Light Mode';
     }
+    checkMustChangePassword();
     await Promise.all([loadAcademicYears(), loadBranches(), loadCompanies()]);
     await loadWorkspaceContext();
     bindForms();
@@ -102,15 +106,15 @@ function renderYearFolders() {
     grid.innerHTML = academicYearsCache.map(y => `
         <div class="year-folder-card ${y.is_active ? 'active-year' : ''}">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <i class="fas fa-folder fa-2x" style="color:${y.is_active ? 'var(--primary)' : '#f59e0b'};"></i>
+                <i class="fas fa-folder fa-2x" style="color:${y.is_active ? 'var(--primary)' : 'var(--accent)'};"></i>
                 ${y.is_active ? '<span class="tag">Active Year</span>' : `<button class="btn btn-outline" style="padding:3px 9px;font-size:0.74rem;" onclick="activateYear('${y.id}', event)">Set Active</button>`}
             </div>
             <h3 style="margin-bottom:6px;">AY ${escapeAdmin(y.label)}</h3>
             <div style="font-size:0.82rem;color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:12px;">
                 <span>Students: <b>${y.total_students}</b></span>
                 <span>Drives: <b>${y.drives_count}</b></span>
-                <span style="color:#16a34a;">Verified: <b>${y.verified_count}</b></span>
-                <span style="color:#d97706;">Pending: <b>${y.pending_count}</b></span>
+                <span style="color:var(--ok-text);">Verified: <b>${y.verified_count}</b></span>
+                <span style="color:var(--warn-text);">Pending: <b>${y.pending_count}</b></span>
             </div>
             <button class="btn btn-primary" style="width:100%;justify-content:center;padding:8px;" onclick="openAdminYearFolder('${y.id}')">
                 <i class="fas fa-folder-open"></i> Open Workspace
@@ -198,6 +202,21 @@ async function loadWorkspaceContext() {
 // =========================================================
 // TAB NAVIGATION
 // =========================================================
+const ADMIN_TAB_LABELS = {
+    'years': 'Academic Year Directory',
+    'students': 'Student Cohort & Filtration',
+    'post-job': 'Post Placement Drive',
+    'apply-student': 'Nominate Student',
+    'applicants': 'Student Applications',
+    'rankings': 'Student Ranking Board',
+    'policies': 'Policies, Branches & Staff',
+    'assessments': 'Assessments & Rubrics',
+    'training': 'Training Needs & Sessions',
+    'visits': 'Industrial Visits',
+    'companies': 'Companies & CRM',
+    'stats': 'Analytics & Audit Trail',
+};
+
 function switchTab(tabName) {
     const allTabs = ['years', 'students', 'post-job', 'apply-student', 'applicants', 'rankings', 'policies', 'assessments', 'training', 'visits', 'companies', 'stats'];
     allTabs.forEach(t => {
@@ -206,6 +225,9 @@ function switchTab(tabName) {
     });
     document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
     document.getElementById(`anav-${tabName}`)?.classList.add('active');
+    const crumb = document.getElementById('adminHeaderCrumb');
+    if (crumb) crumb.textContent = ADMIN_TAB_LABELS[tabName] || 'Admin Console';
+    window.scrollTo({ top: 0, behavior: 'auto' });
 
     if (tabName === 'years') loadAcademicYears();
     if (tabName === 'students') runStudentFilter();
@@ -305,6 +327,23 @@ function _buildStudentFilterParams() {
     return params;
 }
 
+function toggleStudentAdvFilters() {
+    const drawer = document.getElementById('stuAdvFilters');
+    if (drawer) drawer.classList.toggle('hidden');
+}
+
+function updateAdvFilterBadge() {
+    const advIds = ['fDse', 'fMin10', 'fMin12', 'fMinAgg', 'fMinCgpa', 'fAtkt',
+        'fCareer', 'fConsent', 'fEnglish', 'fAssess', 'fOffers', 'fMatchDrive',
+        'fSkills', 'fLocation', 'fMaxPkg'];
+    const cnt = advIds.filter(id => (document.getElementById(id)?.value || '').trim() !== '').length;
+    const badge = document.getElementById('advFilterBadge');
+    if (badge) {
+        badge.textContent = cnt;
+        badge.classList.toggle('hidden', cnt === 0);
+    }
+}
+
 function resetStudentFilters() {
     ['fSearch', 'fBranch', 'fStudyYear', 'fDse', 'fMin10', 'fMin12', 'fMinAgg', 'fMinCgpa',
      'fAtkt', 'fVerif', 'fCareer', 'fConsent', 'fEnglish', 'fAssess', 'fOffers', 'fMatchDrive',
@@ -312,10 +351,13 @@ function resetStudentFilters() {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
+    updateAdvFilterBadge();
     runStudentFilter();
 }
 
-async function runStudentFilter() {
+async function runStudentFilter(page = 1) {
+    studentPage = page;
+    updateAdvFilterBadge();
     const tbody = document.getElementById('studentList');
     tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
     selectedStudentIds.clear();
@@ -323,14 +365,28 @@ async function runStudentFilter() {
 
     try {
         const params = _buildStudentFilterParams();
+        params.append('page', String(studentPage));
+        params.append('page_size', String(adminPageSize));
         const res = await authenticatedFetch(`/admin/students/filter?${params.toString()}`);
         const json = await safeJson(res);
         allStudentsCache = Array.isArray(json.data) ? json.data : [];
-        document.getElementById('studentBadge').textContent = allStudentsCache.length;
-        document.getElementById('studentSubtitle').textContent = `${allStudentsCache.length} student(s) matched in selected Academic Year`;
+        const total = json.total ?? allStudentsCache.length;
+        const totalPages = json.total_pages ?? 1;
+
+        document.getElementById('studentBadge').textContent = total;
+        document.getElementById('studentSubtitle').textContent = `${total} student(s) matched — showing ${allStudentsCache.length} on page ${studentPage} of ${totalPages}`;
+        const pBar = document.getElementById('studentPaginationBar');
+        if (pBar) {
+            pBar.innerHTML = `
+                <span>Page <b>${studentPage}</b> of <b>${totalPages}</b> (${total} students)</span>
+                <div style="display:flex;gap:8px;">
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${studentPage <= 1 ? 'disabled' : ''} onclick="runStudentFilter(${studentPage - 1})">Prev</button>
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${studentPage >= totalPages ? 'disabled' : ''} onclick="runStudentFilter(${studentPage + 1})">Next</button>
+                </div>`;
+        }
 
         if (!allStudentsCache.length) {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:3rem;color:#94a3b8;">No students match these criteria.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:3rem;color:var(--text-muted);">No students match these criteria.</td></tr>';
             return;
         }
 
@@ -338,30 +394,100 @@ async function runStudentFilter() {
             const asum = s.assessment_summary || {};
             const secMark = s.is_dse ? `${s.diploma_pct ?? '—'}% (D)` : `${s.twelfth_pct ?? '—'}%`;
             const vBadge = s.verification_status === 'Verified' ? 'badge-shortlisted' : s.verification_status === 'Rejected' ? 'badge-rejected' : 'badge-offered';
+            const isActive = s.is_active !== false;
             return `
-            <tr>
+            <tr style="${isActive ? '' : 'opacity:0.55;'}">
                 <td><input type="checkbox" class="stu-check" value="${s.id}" onchange="toggleStudentCheck('${s.id}', this.checked)"></td>
                 <td>
-                    <strong>${escapeAdmin(s.full_name)}</strong>
+                    <strong>${escapeAdmin(s.full_name)}</strong> ${isActive ? '' : '<span class="offer-tag badge-rejected">Disabled</span>'}
                     <div style="font-size:0.76rem;color:var(--text-muted);">${escapeAdmin(s.email)} ${s.roll_number ? '• ' + escapeAdmin(s.roll_number) : ''}</div>
                 </td>
                 <td>${escapeAdmin(s.branch_code || '—')} • Yr ${s.study_year || '—'} ${s.is_dse ? '<span class="tag">DSE</span>' : ''}</td>
                 <td style="font-size:0.8rem;">10th: ${s.tenth_pct ?? '—'} | 12/D: ${secMark}<br>Agg: <b>${s.aggregate_pct ?? '—'}%</b> | CGPA: <b>${s.cgpa ?? 0}</b></td>
                 <td>${s.active_atkt_count ?? '—'}</td>
                 <td><span class="offer-tag ${vBadge}">${escapeAdmin(s.verification_status)}</span></td>
-                <td style="font-size:0.8rem;">${escapeAdmin(s.career_preference)}<br>${s.consent_signed ? '<span style="color:#16a34a;">Consent ✓</span>' : '<span style="color:#dc2626;">No Consent</span>'}</td>
+                <td style="font-size:0.8rem;">${escapeAdmin(s.career_preference)}<br>${s.consent_signed ? '<span style="color:var(--ok-text);">Consent ✓</span>' : '<span style="color:var(--danger-text);">No Consent</span>'}</td>
                 <td style="font-size:0.78rem;">Int: ${asum.best_interview_pct ?? 0}%<br>Lang: ${asum.language_pct ?? '—'}% | Apt: ${asum.aptitude_avg ?? 0}%</td>
                 <td><b>${s.offers_count || 0}</b></td>
                 <td style="white-space:nowrap;">
-                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.76rem;" onclick="viewStudentResume('${s.id}')" title="View Built Resume">
-                        <i class="fas fa-file-alt"></i> Resume
-                    </button>
+                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="viewStudentResume('${s.id}')" title="View Built Resume"><i class="fas fa-file-alt"></i></button>
+                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="openAdminTrackModal('${s.record_id}', '${escapeAdmin(s.full_name)}', '${escapeAdmin(s.career_preference)}')" title="Change Career Track"><i class="fas fa-exchange-alt"></i></button>
+                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="adminResetStudentPw('${s.id}', '${escapeAdmin(s.email)}')" title="Reset Password"><i class="fas fa-key"></i></button>
+                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;color:${isActive ? 'var(--danger-text)' : 'var(--ok-text)'};" onclick="toggleUserActiveStatus('${s.id}', ${!isActive})" title="${isActive ? 'Deactivate Account' : 'Activate Account'}"><i class="fas ${isActive ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
                 </td>
             </tr>`;
         }).join('');
     } catch (_) {
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#ef4444;">Failed to filter students.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--danger-text);">Failed to filter students.</td></tr>';
     }
+}
+
+function openAdminTrackModal(recordId, fullName, currentTrack) {
+    document.getElementById('genericModalTitle').textContent = `Update Career Track – ${fullName}`;
+    document.getElementById('genericModalBody').innerHTML = `
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">
+            Admin/Exam track override. Switching to <b>Already Employed</b> automatically withdraws pending Applied drives.
+        </p>
+        <div class="form-group">
+            <label class="form-label">Career Preference</label>
+            <select id="admTrackSelect" class="form-input">
+                ${['Placement', 'Higher Studies', 'Startup', 'Already Employed'].map(t => `<option value="${t}" ${t === currentTrack ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label">Reason / Approval Note</label>
+            <input type="text" id="admTrackReason" class="form-input" placeholder="e.g. Student provided off-campus offer letter">
+        </div>
+        <button class="btn btn-primary" onclick="submitAdminTrackChange('${recordId}')">Save Career Track</button>
+    `;
+    document.getElementById('genericAdminModal').classList.remove('hidden');
+}
+
+async function submitAdminTrackChange(recordId) {
+    const career_preference = document.getElementById('admTrackSelect').value;
+    const reason = document.getElementById('admTrackReason').value.trim() || null;
+    try {
+        const res = await authenticatedFetch(`/exam/students/${recordId}/career-track`, {
+            method: 'PUT',
+            body: JSON.stringify({ career_preference, reason }),
+        });
+        const json = await safeJson(res);
+        if (res.ok) {
+            toast(json.message || 'Career track updated.', 'success');
+            document.getElementById('genericAdminModal').classList.add('hidden');
+            runStudentFilter(studentPage);
+        } else {
+            toast(getErrorMessage(json), 'error');
+        }
+    } catch (_) { toast('Failed to update career track.', 'error'); }
+}
+
+async function adminResetStudentPw(userId, email) {
+    const tempPw = prompt(`Enter temporary password (min 6 chars) for ${email}:`);
+    if (!tempPw) return;
+    if (tempPw.length < 6) { toast('Password must be at least 6 characters.', 'warning'); return; }
+    try {
+        const res = await authenticatedFetch(`/admin/users/${userId}/reset-password`, {
+            method: 'POST',
+            body: JSON.stringify({ new_password: tempPw }),
+        });
+        const json = await safeJson(res);
+        if (res.ok) toast(json.message || 'Temporary password set.', 'success');
+        else toast(getErrorMessage(json), 'error');
+    } catch (_) { toast('Password reset failed.', 'error'); }
+}
+
+async function toggleUserActiveStatus(userId, nextActive) {
+    if (!confirm(`${nextActive ? 'Activate' : 'Deactivate'} this account?`)) return;
+    try {
+        const res = await authenticatedFetch(`/admin/users/${userId}/status`, {
+            method: 'PUT',
+            body: JSON.stringify({ is_active: nextActive }),
+        });
+        const json = await safeJson(res);
+        if (res.ok) { toast(json.message || 'Account updated.', 'success'); runStudentFilter(studentPage); }
+        else toast(getErrorMessage(json), 'error');
+    } catch (_) { toast('Account update failed.', 'error'); }
 }
 
 function toggleSelectAllStudents(checked) {
@@ -382,6 +508,8 @@ function toggleStudentCheck(id, checked) {
 function updateSelectedCount() {
     const el = document.getElementById('selectedCountLabel');
     if (el) el.textContent = `${selectedStudentIds.size} selected`;
+    const bar = document.getElementById('adminBulkActionBar');
+    if (bar) bar.classList.toggle('has-selection', selectedStudentIds.size > 0);
 }
 
 async function exportFilteredStudentsCsv() {
@@ -469,15 +597,27 @@ async function downloadStudentPdf(userId, applicationId = '') {
 // =========================================================
 // APPLICANTS & STATUS TRANSITIONS
 // =========================================================
-async function loadAllApplications() {
+async function loadAllApplications(page = 1) {
+    appPage = page;
     const tbody = document.getElementById('adminAppList');
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
     try {
-        const res = await authenticatedFetch(`/applications/admin-view?academic_year_id=${activeWorkspaceYearId}`);
+        const res = await authenticatedFetch(`/applications/admin-view?academic_year_id=${activeWorkspaceYearId}&page=${appPage}&page_size=${adminPageSize}`);
         const json = await safeJson(res, {});
         allAppsCache = Array.isArray(json.data) ? json.data : [];
-        document.getElementById('appSubtitle').textContent = `${allAppsCache.length} application(s) in selected Academic Year`;
-        document.getElementById('totalBadge').textContent = allAppsCache.length;
+        const total = json.total ?? allAppsCache.length;
+        const totalPages = json.total_pages ?? 1;
+        document.getElementById('appSubtitle').textContent = `${total} application(s) in selected Academic Year (page ${appPage}/${totalPages})`;
+        document.getElementById('totalBadge').textContent = total;
+        const pBar = document.getElementById('appPaginationBar');
+        if (pBar) {
+            pBar.innerHTML = `
+                <span>Page <b>${appPage}</b> of <b>${totalPages}</b> (${total} applications)</span>
+                <div style="display:flex;gap:8px;">
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${appPage <= 1 ? 'disabled' : ''} onclick="loadAllApplications(${appPage - 1})">Prev</button>
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${appPage >= totalPages ? 'disabled' : ''} onclick="loadAllApplications(${appPage + 1})">Next</button>
+                </div>`;
+        }
         renderAppsTable(allAppsCache);
     } catch (_) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#ef4444;">Failed to load applications.</td></tr>';
@@ -496,7 +636,7 @@ function filterAdminApps() {
 function renderAppsTable(apps) {
     const tbody = document.getElementById('adminAppList');
     if (!apps.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:3rem;color:#94a3b8;">No applications match your filter.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:3rem;color:var(--text-muted);">No applications match your filter.</td></tr>';
         return;
     }
     tbody.innerHTML = apps.map((app, i) => {
@@ -512,9 +652,9 @@ function renderAppsTable(apps) {
                 <button class="action-btn" style="background:#f97316;color:#fff;" title="Offer" onclick="openStatusModal('${app.id}', 'Offered')"><i class="fas fa-trophy"></i></button>
                 <button class="action-btn" style="background:#ef4444;color:#fff;" title="Reject" onclick="openStatusModal('${app.id}', 'Rejected')"><i class="fas fa-times"></i></button>`;
         } else if (app.status === 'Offered') {
-            btns = `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.74rem;color:#dc2626;" onclick="openStatusModal('${app.id}', 'Offer Declined / Revoked')">Decline / Revoke</button>`;
+            btns = `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.74rem;color:var(--danger-text);" onclick="openStatusModal('${app.id}', 'Offer Declined / Revoked')">Decline / Revoke</button>`;
         } else {
-            btns = '<span style="color:#94a3b8;font-size:0.78rem;">Final</span>';
+            btns = '<span style="color:var(--text-muted);font-size:0.78rem;">Final</span>';
         }
         return `
         <tr>
@@ -595,13 +735,25 @@ async function loadApplyDropdowns() {
     } catch (_) {}
 }
 
-async function loadRankings() {
+async function loadRankings(page = 1) {
+    rankPage = page;
     const tbody = document.getElementById('rankingList');
     tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
     try {
-        const res = await authenticatedFetch(`/admin/rankings?academic_year_id=${activeWorkspaceYearId}`);
+        const res = await authenticatedFetch(`/admin/rankings?academic_year_id=${activeWorkspaceYearId}&page=${rankPage}&page_size=${adminPageSize}`);
         const json = await safeJson(res);
         allRankingsCache = Array.isArray(json.data) ? json.data : [];
+        const total = json.total ?? allRankingsCache.length;
+        const totalPages = json.total_pages ?? 1;
+        const pBar = document.getElementById('rankPaginationBar');
+        if (pBar) {
+            pBar.innerHTML = `
+                <span>Page <b>${rankPage}</b> of <b>${totalPages}</b> (${total} ranked students)</span>
+                <div style="display:flex;gap:8px;">
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${rankPage <= 1 ? 'disabled' : ''} onclick="loadRankings(${rankPage - 1})">Prev</button>
+                    <button class="btn btn-outline" style="padding:4px 10px;" ${rankPage >= totalPages ? 'disabled' : ''} onclick="loadRankings(${rankPage + 1})">Next</button>
+                </div>`;
+        }
 
         const depts = [...new Set(allRankingsCache.map(s => s.department).filter(Boolean))].sort();
         const batches = [...new Set(allRankingsCache.map(s => s.batch_year).filter(Boolean))].sort();
@@ -756,7 +908,7 @@ function renderRubricEditor() {
 
 function _drawRubricRows() {
     document.getElementById('rubricParamsEditor').innerHTML = editingRubricParams.map((p, i) => `
-        <div style="display:grid;grid-template-columns:1fr 1.5fr 90px auto;gap:6px;margin-bottom:6px;align-items:center;">
+        <div class="dyn-row-rubric">
             <input class="form-input" placeholder="key" value="${escapeAdmin(p.key)}" oninput="editingRubricParams[${i}].key=this.value">
             <input class="form-input" placeholder="Label" value="${escapeAdmin(p.label)}" oninput="editingRubricParams[${i}].label=this.value">
             <input type="number" class="form-input" placeholder="Max" value="${p.max_marks}" oninput="editingRubricParams[${i}].max_marks=parseFloat(this.value)||0">
@@ -861,7 +1013,7 @@ async function manageSessionEnrollments(sessionId, title) {
         const json = await safeJson(res);
         const rows = Array.isArray(json.data) ? json.data : [];
         document.getElementById('genericModalTitle').textContent = `Attendance – ${title}`;
-        document.getElementById('genericModalBody').innerHTML = rows.length ? `<table>
+        document.getElementById('genericModalBody').innerHTML = rows.length ? `<div class="table-responsive table-responsive-compact"><table>
             <thead><tr><th>Student</th><th>Source</th><th>Status</th><th>Mark</th></tr></thead>
             <tbody>${rows.map(r => `<tr>
                 <td><b>${escapeAdmin(r.full_name)}</b><div style="font-size:0.75rem;">${escapeAdmin(r.trigger_reason)}</div></td>
@@ -872,7 +1024,7 @@ async function manageSessionEnrollments(sessionId, title) {
                         ${['Enrolled', 'Attended', 'Absent', 'Completed'].map(st => `<option value="${st}" ${r.attendance_status === st ? 'selected' : ''}>${st}</option>`).join('')}
                     </select>
                 </td>
-            </tr>`).join('')}</tbody></table>` : '<p>No students enrolled in this session yet.</p>';
+            </tr>`).join('')}</tbody></table></div>` : '<p>No students enrolled in this session yet.</p>';
         document.getElementById('genericAdminModal').classList.remove('hidden');
     } catch (_) { toast('Failed to load enrollments.', 'error'); }
 }
@@ -910,7 +1062,7 @@ async function manageVisitAttendance(visitId, companyName) {
         const json = await safeJson(res);
         const rows = Array.isArray(json.data) ? json.data : [];
         document.getElementById('genericModalTitle').textContent = `Visit Registrations – ${companyName}`;
-        document.getElementById('genericModalBody').innerHTML = rows.length ? `<table>
+        document.getElementById('genericModalBody').innerHTML = rows.length ? `<div class="table-responsive table-responsive-compact"><table>
             <thead><tr><th>Student</th><th>RSVP</th><th>Attendance</th></tr></thead>
             <tbody>${rows.map(r => `<tr>
                 <td><b>${escapeAdmin(r.full_name)}</b> (${escapeAdmin(r.branch_code)})</td>
@@ -920,7 +1072,7 @@ async function manageVisitAttendance(visitId, companyName) {
                         ${['Pending', 'Present', 'Absent'].map(st => `<option value="${st}" ${r.attendance_status === st ? 'selected' : ''}>${st}</option>`).join('')}
                     </select>
                 </td>
-            </tr>`).join('')}</tbody></table>` : '<p>No registrations yet.</p>';
+            </tr>`).join('')}</tbody></table></div>` : '<p>No registrations yet.</p>';
         document.getElementById('genericAdminModal').classList.remove('hidden');
     } catch (_) { toast('Failed to load registrations.', 'error'); }
 }

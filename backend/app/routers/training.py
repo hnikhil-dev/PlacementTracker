@@ -12,6 +12,7 @@ from app.services.eligibility_service import (
     get_cohort_assessment_summaries,
     get_student_assessment_summary,
     compute_auto_training_needs,
+    create_notification,
 )
 
 logger = logging.getLogger("placement-tracker.routers.training")
@@ -293,6 +294,13 @@ def enroll_students_in_session(
             """, (s_id, uid, src, reason))
             if cur.fetchone():
                 enrolled += 1
+                create_notification(
+                    cur,
+                    uid,
+                    f"Training Assigned: {sess['title']}",
+                    f"You have been enrolled in '{sess['title']}' ({sess['category']}). Reason: {reason}",
+                    "Training",
+                )
 
     return {"status": "success", "enrolled_count": enrolled}
 

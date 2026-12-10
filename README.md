@@ -71,6 +71,11 @@ GEMINI_API_KEY="your_gemini_api_key_here"
 # Email Configuration (SMTP for Password Recovery)
 EMAIL_USER="your_email@gmail.com"
 EMAIL_PASS="your_smtp_app_password"
+
+# Production Hardening (Optional)
+# ALLOWED_EMAIL_DOMAINS="college.edu,ac.in"
+# DISABLE_DEFAULT_USER_SEED="true"
+# STRICT_SECURITY="true"
 ```
 
 ---
@@ -159,31 +164,43 @@ placement-tracker/
 ├── backend/                          # Python FastAPI backend
 │   ├── app/
 │   │   ├── routers/                  # API endpoints
-│   │   │   ├── auth.py               # Register, login, reset-password, me
-│   │   │   ├── internships.py        # Opportunities, matching ratio, search
-│   │   │   ├── applications.py       # Apply, student applications, stats
-│   │   │   ├── profile.py            # Profile details, PDF resume parsing
+│   │   │   ├── auth.py               # Register, login, logout/revocation, reset-password
+│   │   │   ├── academic_years.py     # Multi-year & branch governance
+│   │   │   ├── exam.py               # Exam Section marks ledger & CSV bulk verification
+│   │   │   ├── internships.py        # Opportunities, matching ratio, eligibility filter
+│   │   │   ├── applications.py       # Apply, student applications, status updates, stats
+│   │   │   ├── profile.py            # Profile details, PDF resume parsing, Career Track
+│   │   │   ├── resume.py             # Automated College Placement Dossier PDF generator
 │   │   │   ├── skills.py             # Skill quiz verification & history
+│   │   │   ├── assessments.py        # Aptitude, coding, & soft-skill scorecards
+│   │   │   ├── training.py           # Pre-placement training modules & attendance
+│   │   │   ├── visits.py             # Industry visits & event logging
+│   │   │   ├── companies.py          # Corporate partner CRM & placement drives
+│   │   │   ├── notifications.py      # In-app student notifications feed
 │   │   │   ├── ai.py                 # Gemini quiz generation & 30-day gap roadmaps
-│   │   │   └── admin.py              # Leaderboard composite rankings & student management
+│   │   │   └── admin.py              # Leaderboard rankings, cohorts, filters, user admin
 │   │   ├── services/                 # Business logic services
-│   │   │   ├── ai_service.py         # Gemini AI & offline question bank
+│   │   │   ├── ai_service.py         # Gemini AI & offline 17-domain question bank
+│   │   │   ├── eligibility_service.py# 3-gate eligibility engine, PRI, notifications
+│   │   │   ├── pdf_service.py        # ReportLab PDF dossier generator
+│   │   │   ├── rate_limit.py         # In-memory sliding-window rate limiter
 │   │   │   ├── storage_service.py    # Supabase Storage PDF uploader
 │   │   │   └── email_service.py      # SMTP password reset mailer
-│   │   ├── auth.py                   # JWT security & BCrypt utilities
-│   │   ├── config.py                 # Environment & connection URL parser
-│   │   ├── database.py               # PostgreSQL connection pooling & skill normalizer
+│   │   ├── auth.py                   # JWT security, revocation & BCrypt utilities
+│   │   ├── config.py                 # Environment, security checks & URL parser
+│   │   ├── database.py               # PostgreSQL health-checked pooling & normalization
 │   │   ├── init_db.py                # Database self-bootstrapping & seeder
-│   │   └── main.py                   # FastAPI app, static routes, and CORS setup
+│   │   └── main.py                   # FastAPI app, /api/health, static routes, CORS
 │   ├── run.py                        # Server launch script
 │   └── requirements.txt              # Python package dependencies
 ├── public/                           # Static Frontend Glassmorphism UI
 │   ├── css/                          # Custom design stylesheets
-│   ├── js/                           # Frontend controllers (auth, dashboard, config)
-│   ├── index.html                    # Student & Admin Login
+│   ├── js/                           # Frontend controllers (auth, dashboard, exam, admin, config)
+│   ├── index.html                    # Student, Exam Section & Admin Login
 │   ├── register.html                 # Student Registration
-│   ├── dashboard.html                # Student Portal (Opportunities, Profile, Badges)
-│   ├── admin.html                    # Officer Portal (Rankings, Job Post, Applications)
+│   ├── dashboard.html                # Student Portal (Eligibility, Quiz, Notifications)
+│   ├── exam.html                     # Exam Section Portal (Official Marks & Track Gate)
+│   ├── admin.html                    # T&P Officer Portal (Rankings, Drives, User Admin)
 │   └── reset-password.html           # Password Recovery
 ├── supabase_setup.sql                # Complete Supabase DDL & seed script
 ├── run.bat                           # Super-smart Windows launcher
@@ -200,7 +217,11 @@ placement-tracker/
 ## Default Credentials
 
 * **Student Demo Account**: Register a new student via `register.html` or use an existing student login.
-* **Administrator Account**:
+* **Administrator (T&P Officer) Account**:
   * Email: `admin@placementtracker.com`
   * Password: `Admin@123`
-* **Interactive API Documentation**: Visit `http://localhost:3000/docs` (Swagger UI) or `http://localhost:3000/redoc`.
+* **Exam Section Officer Account**:
+  * Email: `exam@placementtracker.com`
+  * Password: `Exam@123`
+* *(Note: Set `DISABLE_DEFAULT_USER_SEED=true` and `STRICT_SECURITY=true` with a custom `JWT_SECRET` in production.)*
+* **Health Check & Interactive API Docs**: `GET /api/health`, `http://localhost:3000/docs` (Swagger UI), or `http://localhost:3000/redoc`.
