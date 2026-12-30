@@ -11,8 +11,21 @@ echo.
 cd /d "%~dp0"
 
 :: ----------------------------------------------------------------------
-:: 1. CHECK ENVIRONMENT CONFIGURATION (.env)
+:: 1. CHECK / SELF-HEAL ENVIRONMENT CONFIGURATION (.env)
 :: ----------------------------------------------------------------------
+if exist .env (
+    findstr /i /c:"SUPABASE_" /c:"postgres://" /c:"postgresql://" .env >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        echo [WARNING] Detected outdated Supabase/PostgreSQL .env!
+        if exist .env.example (
+            copy /y .env .env.supabase.bak >nul
+            copy /y .env.example .env >nul
+            echo [INFO] Backed up old .env to .env.supabase.bak and replaced with fresh Local MySQL .env.
+            echo.
+        )
+    )
+)
+
 if not exist .env (
     echo [NOTICE] .env file not found in root directory!
     if exist .env.example (
@@ -318,7 +331,24 @@ if "!MYSQL_CHOICE!"=="2" (
 if "!MYSQL_CHOICE!"=="4" exit /b 1
 
 :MYSQL_PREFLIGHT
+%PYTHON_CMD% backend\preflight_mysql.py --init-env >nul 2>&1
 %PYTHON_CMD% backend\preflight_mysql.py
+if !ERRORLEVEL! neq 0 (
+    echo.
+    echo ======================================================================
+    echo [ACTION REQUIRED] MySQL connection check failed!
+    echo  [1] Open .env in Notepad to fix DB_USER / DB_PASS / DB_PORT and retry
+    echo  [2] Exit and fix MySQL setup manually
+    echo ======================================================================
+    set "FIX_CHOICE=1"
+    set /p "FIX_CHOICE=Select an option [1/2] (Default: 1): "
+    if "!FIX_CHOICE!"=="1" (
+        notepad .env
+        goto :CHECK_MYSQL
+    )
+    pause
+    exit /b 1
+)
 
 :: ----------------------------------------------------------------------
 :: 7. LAUNCH APPLICATION & OPEN BROWSER

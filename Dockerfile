@@ -11,9 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
-# Copy backend, frontend, database schema, and configuration
+# Copy backend, frontend, docs, database schema, and configuration
 COPY backend/ ./backend/
 COPY public/ ./public/
+COPY Documentation.html .
+COPY Placement_Tracker_Documentation.pdf .
 COPY mysql_setup.sql .
 COPY .env.example .env.example
 

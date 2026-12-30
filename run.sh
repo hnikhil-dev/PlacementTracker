@@ -9,22 +9,27 @@ echo "======================================================="
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
-# 1. Check .env
+# 1. Check / self-heal .env (auto-migrate legacy Supabase/PostgreSQL .env)
+if [ -f .env ] && grep -qiE "SUPABASE_|postgres://|postgresql://" .env 2>/dev/null; then
+    BAK=".env.supabase.bak"
+    if [ -f "$BAK" ]; then
+        BAK=".env.supabase.$(date +%Y%m%d_%H%M%S).bak"
+    fi
+    echo "[WARNING] Detected outdated Supabase/PostgreSQL .env!"
+    cp .env "$BAK"
+    if [ -f .env.example ]; then
+        cp .env.example .env
+        echo "[INFO] Backed up old .env to ${BAK} and created fresh Local MySQL .env."
+    fi
+    echo ""
+fi
+
 if [ ! -f .env ]; then
     echo "[WARNING] .env file not found in root folder!"
     if [ -f .env.example ]; then
         echo "[INFO] Copying .env.example to .env as starting template..."
         cp .env.example .env
         echo "[IMPORTANT] Please edit .env and set your local MySQL credentials."
-    fi
-    echo ""
-fi
-
-if [ -f .env ] && grep -qi "<your-mysql-password>" .env 2>/dev/null; then
-    echo "[WARNING] .env still contains the '<your-mysql-password>' placeholder!"
-    echo "          Update DB_PASS in .env with your local MySQL password."
-    if [ -t 0 ]; then
-        read -r -p "Press Enter to continue anyway (or Ctrl+C to edit .env first)... " _
     fi
     echo ""
 fi
@@ -79,8 +84,20 @@ python -m pip install -r backend/requirements.txt --disable-pip-version-check ||
     python -m pip install -r backend/requirements.txt
 }
 
-# 5. Local MySQL Self-Healing & Pre-Flight Check
+# 5. Self-heal .env (strong JWT_SECRET & legacy Supabase migration) + Local MySQL Check
 echo ""
+set +e
+python backend/preflight_mysql.py --init-env
+ENV_RC=$?
+set -e
+if [ "$ENV_RC" -eq 2 ]; then
+    echo "[WARNING] .env still contains the '<your-mysql-password>' placeholder!"
+    echo "          Update DB_PASS in .env with your local MySQL password."
+    if [ -t 0 ]; then
+        read -r -p "Press Enter to continue checking MySQL (or Ctrl+C to edit .env first)... " _
+    fi
+fi
+
 echo "[INFO] Checking local MySQL database..."
 
 DB_INFO=$(python backend/preflight_mysql.py --print-target 2>/dev/null || echo "localhost|3306")
@@ -165,7 +182,12 @@ if ! check_mysql_port; then
 fi
 
 # Verify credentials, version >= 8.0.13, database existence (auto-create if permitted), and table count
-python backend/preflight_mysql.py || true
+if ! python backend/preflight_mysql.py; then
+    echo ""
+    echo "[ERROR] Stopping startup because MySQL connection failed."
+    echo "        Fix .env / MySQL credentials above and re-run ./run.sh."
+    exit 1
+fi
 
 # 6. Launch Application
 echo ""
