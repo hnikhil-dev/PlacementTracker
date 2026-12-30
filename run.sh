@@ -3,7 +3,7 @@ set -e
 
 echo "======================================================="
 echo "   Starting Smart Placement Tracker Application"
-echo "   Tech Stack: Python FastAPI + Local MySQL"
+echo "   Tech Stack: Python FastAPI + Local MySQL (8.0.13+)"
 echo "======================================================="
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -15,16 +15,28 @@ if [ ! -f .env ]; then
     if [ -f .env.example ]; then
         echo "[INFO] Copying .env.example to .env as starting template..."
         cp .env.example .env
-        echo "[IMPORTANT] Please check .env and set your local MySQL credentials."
+        echo "[IMPORTANT] Please edit .env and set your local MySQL credentials."
     fi
     echo ""
 fi
 
-# Extract PORT from .env
-APP_PORT=$(grep -E '^PORT=' .env 2>/dev/null | cut -d '=' -f2 | tr -d ' "\r' || echo "8080")
+if [ -f .env ] && grep -qi "<your-mysql-password>" .env 2>/dev/null; then
+    echo "[WARNING] .env still contains the '<your-mysql-password>' placeholder!"
+    echo "          Update DB_PASS in .env with your local MySQL password."
+    if [ -t 0 ]; then
+        read -r -p "Press Enter to continue anyway (or Ctrl+C to edit .env first)... " _
+    fi
+    echo ""
+fi
+
+# Extract PORT from .env (default: 8080)
+APP_PORT=$(grep -E '^PORT=' .env 2>/dev/null | tail -n 1 | cut -d '=' -f2- | tr -d ' "\r' | tr -d "'")
 if [ -z "$APP_PORT" ]; then
     APP_PORT="8080"
 fi
+
+# Ensure local upload directory exists
+mkdir -p uploads/resumes
 
 # 2. Check Python 3
 PYTHON_BIN=""
@@ -42,8 +54,17 @@ if [ -z "$PYTHON_BIN" ]; then
     exit 1
 fi
 
-# 3. Setup Virtual Environment
-if [ ! -d ".venv" ]; then
+# 3. Setup or self-heal Virtual Environment (.venv)
+if [ -x ".venv/bin/python" ]; then
+    if ! .venv/bin/python -c "import sys" >/dev/null 2>&1; then
+        echo "[WARNING] Detected corrupted or moved .venv. Rebuilding..."
+        rm -rf .venv
+    else
+        echo "[INFO] Verified existing Python virtual environment (.venv)."
+    fi
+fi
+
+if [ ! -x ".venv/bin/python" ]; then
     echo "[INFO] Creating Python virtual environment (.venv)..."
     $PYTHON_BIN -m venv .venv
 fi
@@ -52,24 +73,116 @@ fi
 source .venv/bin/activate
 
 # 4. Install Dependencies
-echo "[INFO] Installing required dependencies..."
-pip install -r backend/requirements.txt --disable-pip-version-check
+echo "[INFO] Checking and installing Python dependencies..."
+python -m pip install -r backend/requirements.txt --disable-pip-version-check || {
+    echo "[WARNING] First pip install attempt failed. Retrying..."
+    python -m pip install -r backend/requirements.txt
+}
 
-# 5. Launch Application
+# 5. Local MySQL Self-Healing & Pre-Flight Check
+echo ""
+echo "[INFO] Checking local MySQL database..."
+
+DB_INFO=$(python backend/preflight_mysql.py --print-target 2>/dev/null || echo "localhost|3306")
+IFS='|' read -r DB_HOST DB_PORT <<< "$DB_INFO"
+DB_HOST="${DB_HOST:-localhost}"
+DB_PORT="${DB_PORT:-3306}"
+
+check_mysql_port() {
+    python backend/preflight_mysql.py --check-port >/dev/null 2>&1
+}
+
+is_local_host=0
+case "$DB_HOST" in
+    localhost|127.0.0.1|::1) is_local_host=1 ;;
+esac
+
+if ! check_mysql_port; then
+    echo "[WARNING] MySQL is not reachable on ${DB_HOST}:${DB_PORT}."
+    if [ "$is_local_host" -eq 1 ]; then
+        echo "[INFO] Attempting to start local MySQL service automatically..."
+        started=0
+
+        if command -v systemctl >/dev/null 2>&1; then
+            for svc in mysql mysqld mariadb; do
+                if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
+                    if systemctl start "$svc" >/dev/null 2>&1; then
+                        echo "[INFO] Started systemd service: ${svc}"
+                        started=1
+                        break
+                    elif command -v sudo >/dev/null 2>&1; then
+                        echo "[INFO] Requesting sudo to start ${svc}..."
+                        if sudo systemctl start "$svc" >/dev/null 2>&1; then
+                            echo "[INFO] Started systemd service: ${svc}"
+                            started=1
+                            break
+                        fi
+                    fi
+                fi
+            done
+        elif command -v service >/dev/null 2>&1; then
+            for svc in mysql mysqld mariadb; do
+                if service "$svc" start >/dev/null 2>&1 || (command -v sudo >/dev/null 2>&1 && sudo service "$svc" start >/dev/null 2>&1); then
+                    echo "[INFO] Started service: ${svc}"
+                    started=1
+                    break
+                fi
+            done
+        elif command -v brew >/dev/null 2>&1; then
+            for svc in mysql mysql@8.4 mysql@8.0; do
+                if brew services list 2>/dev/null | grep -q "^${svc} "; then
+                    if brew services start "$svc" >/dev/null 2>&1; then
+                        echo "[INFO] Started Homebrew service: ${svc}"
+                        started=1
+                        break
+                    fi
+                fi
+            done
+        fi
+
+        if [ "$started" -eq 1 ]; then
+            for _ in $(seq 1 15); do
+                if check_mysql_port; then
+                    break
+                fi
+                sleep 1
+            done
+        fi
+
+        if ! check_mysql_port; then
+            echo "[ERROR] Could not connect to local MySQL on ${DB_HOST}:${DB_PORT}."
+            echo "        Required version: MySQL 8.0.13+ (MySQL 8.4 LTS recommended)."
+            echo "        Ubuntu/Debian: sudo apt update && sudo apt install -y mysql-server && sudo systemctl enable --now mysql"
+            echo "        macOS:         brew install mysql@8.4 && brew services start mysql@8.4"
+            echo "        Then configure .env and re-run ./run.sh."
+            exit 1
+        fi
+    else
+        echo "[ERROR] Remote MySQL host ${DB_HOST}:${DB_PORT} is unreachable."
+        echo "        Check network/firewall and DB_HOST/DB_PORT in .env."
+        exit 1
+    fi
+fi
+
+# Verify credentials, version >= 8.0.13, database existence (auto-create if permitted), and table count
+python backend/preflight_mysql.py || true
+
+# 6. Launch Application
 echo ""
 echo "======================================================="
 echo "Application is ready!"
 echo "Web Application: http://localhost:${APP_PORT}/index.html"
 echo "Admin Portal:    http://localhost:${APP_PORT}/admin.html"
+echo "Exam Portal:     http://localhost:${APP_PORT}/exam.html"
 echo "API Docs:        http://localhost:${APP_PORT}/docs"
 echo "======================================================="
 echo ""
 
 # Try opening default browser in background
 if command -v xdg-open >/dev/null 2>&1; then
-    (sleep 2 && xdg-open "http://localhost:${APP_PORT}/index.html") &
+    (sleep 2 && xdg-open "http://localhost:${APP_PORT}/index.html" >/dev/null 2>&1) &
 elif command -v open >/dev/null 2>&1; then
-    (sleep 2 && open "http://localhost:${APP_PORT}/index.html") &
+    (sleep 2 && open "http://localhost:${APP_PORT}/index.html" >/dev/null 2>&1) &
 fi
 
 python backend/run.py

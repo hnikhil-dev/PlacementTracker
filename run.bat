@@ -4,7 +4,7 @@ title Smart Placement Tracker - Startup Runner
 
 echo ======================================================================
 echo           SMART PLACEMENT TRACKER - ENTERPRISE LAUNCHER
-echo           Tech Stack: Python FastAPI + Local MySQL
+echo           Tech Stack: Python FastAPI + Local MySQL (8.0.13+)
 echo ======================================================================
 echo.
 
@@ -36,7 +36,7 @@ if "!NEEDS_SETUP!"=="1" (
     echo          FIRST-TIME SETUP: DATABASE CONFIGURATION REQUIRED
     echo ======================================================================
     echo  It looks like this project was freshly cloned or .env is not configured!
-    echo  Smart Placement Tracker needs your local MySQL database credentials.
+    echo  Smart Placement Tracker needs your local MySQL 8.0.13+ credentials.
     echo.
     echo  [1] Open .env in Notepad to enter your credentials (Recommended)
     echo  [2] View the step-by-step Setup Guide (opens Documentation in browser)
@@ -64,8 +64,8 @@ if "!NEEDS_SETUP!"=="1" (
     )
 )
 
-:: Extract configured PORT from .env (Default: 3000)
-set "APP_PORT=3000"
+:: Extract configured PORT from .env (Default: 8080)
+set "APP_PORT=8080"
 if exist .env (
     for /f "tokens=1* delims==" %%A in ('findstr /r /c:"^PORT=" .env 2^>nul') do (
         set "APP_PORT=%%B"
@@ -74,7 +74,10 @@ if exist .env (
         set "APP_PORT=!APP_PORT: =!"
     )
 )
-if "%APP_PORT%"=="" set "APP_PORT=3000"
+if "%APP_PORT%"=="" set "APP_PORT=8080"
+
+:: Ensure local upload directory exists
+if not exist "uploads\resumes" mkdir "uploads\resumes" >nul 2>&1
 
 :: ----------------------------------------------------------------------
 :: 2. DETECT OR REPAIR EXISTING VIRTUAL ENVIRONMENT (.venv)
@@ -218,14 +221,107 @@ if %ERRORLEVEL% neq 0 (
     echo [WARNING] Encountered retryable network notice. Re-running pip install...
     %PYTHON_CMD% -m pip install -r backend\requirements.txt
 )
-goto :LAUNCH_APPLICATION
+goto :CHECK_MYSQL
 
 :INSTALL_GLOBAL
 echo [INFO] Installing dependencies globally...
 %PIP_CMD% install -r backend\requirements.txt --disable-pip-version-check
 
 :: ----------------------------------------------------------------------
-:: 6. LAUNCH APPLICATION & OPEN BROWSER
+:: 6. LOCAL MYSQL SELF-HEALING & PRE-FLIGHT CHECK
+:: ----------------------------------------------------------------------
+:CHECK_MYSQL
+echo.
+echo [INFO] Checking local MySQL database...
+
+set "DB_HOST=localhost"
+set "DB_PORT=3306"
+for /f "tokens=1,2 delims=|" %%A in ('%PYTHON_CMD% backend\preflight_mysql.py --print-target 2^>nul') do (
+    set "DB_HOST=%%A"
+    set "DB_PORT=%%B"
+)
+
+%PYTHON_CMD% backend\preflight_mysql.py --check-port >nul 2>&1
+if %ERRORLEVEL% equ 0 goto :MYSQL_PREFLIGHT
+
+echo [WARNING] MySQL is not reachable on %DB_HOST%:%DB_PORT%.
+set "IS_LOCAL=0"
+if /i "%DB_HOST%"=="localhost" set "IS_LOCAL=1"
+if "%DB_HOST%"=="127.0.0.1" set "IS_LOCAL=1"
+if "%DB_HOST%"=="::1" set "IS_LOCAL=1"
+
+if "%IS_LOCAL%"=="0" (
+    echo [ERROR] Remote MySQL host %DB_HOST%:%DB_PORT% is unreachable.
+    echo         Check your network connection and DB_HOST/DB_PORT in .env.
+    pause
+    exit /b 1
+)
+
+echo [INFO] Attempting to start local MySQL Windows service...
+set "MYSQL_SVC="
+for %%S in (MySQL84 MySQL80 MySQL MariaDB) do (
+    if "!MYSQL_SVC!"=="" (
+        sc query "%%S" >nul 2>&1
+        if !ERRORLEVEL! equ 0 set "MYSQL_SVC=%%S"
+    )
+)
+
+if not "!MYSQL_SVC!"=="" (
+    echo [INFO] Found Windows service: !MYSQL_SVC!. Starting...
+    net start "!MYSQL_SVC!" >nul 2>&1
+    if !ERRORLEVEL! neq 0 (
+        echo [WARNING] Could not start !MYSQL_SVC! automatically ^(may need Administrator rights^).
+        echo           Right-click run.bat and choose "Run as administrator", or start !MYSQL_SVC! in services.msc.
+    ) else (
+        echo [INFO] Waiting for MySQL service to accept connections...
+        for /l %%I in (1,1,15) do (
+            %PYTHON_CMD% backend\preflight_mysql.py --check-port >nul 2>&1
+            if !ERRORLEVEL! equ 0 goto :MYSQL_PREFLIGHT
+            timeout /t 1 /nobreak >nul
+        )
+    )
+)
+
+%PYTHON_CMD% backend\preflight_mysql.py --check-port >nul 2>&1
+if %ERRORLEVEL% equ 0 goto :MYSQL_PREFLIGHT
+
+echo.
+echo ======================================================================
+echo [ACTION REQUIRED] Local MySQL server is not running or not installed!
+echo Required version: MySQL 8.0.13+ ^(MySQL 8.4 LTS recommended^).
+echo.
+echo  [1] Try installing MySQL 8.4 LTS via winget ^(Oracle.MySQL^)
+echo  [2] Open official MySQL download page in browser
+echo  [3] Continue anyway ^(if MySQL is starting manually^)
+echo  [4] Exit
+echo ======================================================================
+set "MYSQL_CHOICE=2"
+set /p "MYSQL_CHOICE=Select an option [1/2/3/4] (Default: 2): "
+if "!MYSQL_CHOICE!"=="1" (
+    where winget >nul 2>&1
+    if !ERRORLEVEL! equ 0 (
+        winget install Oracle.MySQL --accept-package-agreements --accept-source-agreements
+        echo [INFO] After MySQL setup finishes, configure .env and re-run run.bat.
+    ) else (
+        echo [WARNING] winget not available. Opening download page...
+        start "" "https://dev.mysql.com/downloads/mysql/"
+    )
+    pause
+    exit /b 1
+)
+if "!MYSQL_CHOICE!"=="2" (
+    start "" "https://dev.mysql.com/downloads/mysql/"
+    echo [INFO] Install MySQL 8.4 LTS, update .env, and re-run run.bat.
+    pause
+    exit /b 1
+)
+if "!MYSQL_CHOICE!"=="4" exit /b 1
+
+:MYSQL_PREFLIGHT
+%PYTHON_CMD% backend\preflight_mysql.py
+
+:: ----------------------------------------------------------------------
+:: 7. LAUNCH APPLICATION & OPEN BROWSER
 :: ----------------------------------------------------------------------
 :LAUNCH_APPLICATION
 echo.
@@ -233,6 +329,7 @@ echo ======================================================================
 echo    APPLICATION IS READY! STARTING SERVERS...
 echo ======================================================================
 echo    * Student Portal:   http://localhost:%APP_PORT%/index.html
+echo    * Exam Portal:      http://localhost:%APP_PORT%/exam.html
 echo    * Officer Portal:   http://localhost:%APP_PORT%/admin.html
 echo    * Interactive API:  http://localhost:%APP_PORT%/docs
 echo    * Documentation:    http://localhost:%APP_PORT%/Documentation.html
