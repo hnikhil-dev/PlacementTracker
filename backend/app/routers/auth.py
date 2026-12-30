@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.config import APP_URL, ALLOWED_EMAIL_DOMAINS, EMAIL_USER, EMAIL_PASS
-from app.database import get_db
+from app.database import get_db, to_json, to_utc_naive
 from app.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user
@@ -67,7 +67,7 @@ def register(req: RegisterRequest):
         raise HTTPException(status_code=400, detail="study_year must be 1, 2, 3, or 4.")
 
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (email_clean,))
+        cur.execute("SELECT id FROM users WHERE LOWER(email) = %s;", (email_clean,))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="User already exists")
 
@@ -78,14 +78,14 @@ def register(req: RegisterRequest):
                 b_uuid = str(uuid.UUID(req.branch_id))
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid branch_id format.")
-            cur.execute("SELECT id, code FROM public.branches WHERE id = %s AND is_active = TRUE;", (b_uuid,))
+            cur.execute("SELECT id, code FROM branches WHERE id = %s AND is_active = TRUE;", (b_uuid,))
             b_row = cur.fetchone()
             if not b_row:
                 raise HTTPException(status_code=400, detail="Selected branch does not exist or is inactive.")
             branch_id = str(b_row["id"])
             branch_code = b_row["code"]
         else:
-            cur.execute("SELECT id, code FROM public.branches WHERE is_active = TRUE ORDER BY code ASC LIMIT 1;")
+            cur.execute("SELECT id, code FROM branches WHERE is_active = TRUE ORDER BY code ASC LIMIT 1;")
             b_row = cur.fetchone()
             if b_row:
                 branch_id = str(b_row["id"])
@@ -95,30 +95,35 @@ def register(req: RegisterRequest):
 
         hashed = hash_password(req.password)
         new_id = str(uuid.uuid4())
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = to_utc_naive(datetime.datetime.now(datetime.timezone.utc))
 
         cur.execute("""
-            INSERT INTO public.users (
+            INSERT INTO users (
                 id, full_name, email, password_hash, role,
                 batch_year, department, created_at, skills, verified_skills,
                 is_active, token_version, must_change_password
             )
-            VALUES (%s, %s, %s, %s, 'student', %s, %s, %s, %s, %s, TRUE, 1, FALSE)
-            RETURNING id, full_name, email, role, token_version;
+            VALUES (%s, %s, %s, %s, 'student', %s, %s, %s, %s, %s, TRUE, 1, FALSE);
         """, (
             new_id, req.full_name.strip(), email_clean, hashed,
-            req.batch_year or 0, branch_code, now, [], []
+            req.batch_year or 0, branch_code, now, to_json([]), to_json([])
         ))
-        new_user = cur.fetchone()
+        new_user = {
+            "id": new_id,
+            "full_name": req.full_name.strip(),
+            "email": email_clean,
+            "role": "student",
+            "token_version": 1,
+        }
 
         cur.execute("""
-            INSERT INTO public.student_academic_records (
-                user_id, academic_year_id, branch_id, study_year, is_dse,
+            INSERT INTO student_academic_records (
+                id, user_id, academic_year_id, branch_id, study_year, is_dse,
                 batch_year, roll_number, verification_status, marks_locked
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Pending', FALSE);
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Pending', FALSE);
         """, (
-            new_id, active_year["id"], branch_id, req.study_year, bool(req.is_dse),
+            str(uuid.uuid4()), new_id, active_year["id"], branch_id, req.study_year, bool(req.is_dse),
             req.batch_year, (req.roll_number or "").strip() or None
         ))
 
@@ -143,15 +148,15 @@ def login(req: LoginRequest):
     with get_db() as cur:
         cur.execute("""
             SELECT id, full_name, email, password_hash, role, is_active, token_version, must_change_password
-            FROM public.users
-            WHERE lower(email) = %s;
+            FROM users
+            WHERE LOWER(email) = %s;
         """, (email_clean,))
         user = cur.fetchone()
 
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    if user.get("is_active") is False:
+    if user.get("is_active") in (False, 0):
         raise HTTPException(status_code=403, detail="Your account has been deactivated. Contact the Placement Officer.")
 
     password_check = user.get("password_hash")
@@ -177,7 +182,7 @@ def logout(current_user: dict = Depends(get_current_user)):
     """Revoke all active JWT tokens for the current user by bumping token_version."""
     with get_db() as cur:
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET token_version = COALESCE(token_version, 1) + 1
             WHERE id = %s;
         """, (current_user["id"],))
@@ -219,20 +224,20 @@ def update_password(req: UpdatePasswordRequest, current_user: dict = Depends(get
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
 
     with get_db() as cur:
-        cur.execute("SELECT password_hash FROM public.users WHERE id = %s;", (current_user["id"],))
+        cur.execute("SELECT password_hash FROM users WHERE id = %s;", (current_user["id"],))
         u = cur.fetchone()
         if not u or not verify_password(req.currentPassword, u.get("password_hash")):
             raise HTTPException(status_code=400, detail="Incorrect current password")
 
         new_hash = hash_password(req.newPassword)
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET password_hash = %s,
                 must_change_password = FALSE,
                 token_version = COALESCE(token_version, 1) + 1
-            WHERE id = %s
-            RETURNING token_version;
+            WHERE id = %s;
         """, (new_hash, current_user["id"]))
+        cur.execute("SELECT token_version FROM users WHERE id = %s;", (current_user["id"],))
         new_tv = cur.fetchone()["token_version"]
 
     new_token = create_access_token(current_user["id"], current_user["email"], current_user["role"], new_tv)
@@ -254,13 +259,13 @@ def forgot_password(req: ForgotPasswordRequest):
     email_clean = req.email.strip().lower()
     reset_token = None
     with get_db() as cur:
-        cur.execute("SELECT id, is_active FROM public.users WHERE lower(email) = %s;", (email_clean,))
+        cur.execute("SELECT id, is_active FROM users WHERE LOWER(email) = %s;", (email_clean,))
         user = cur.fetchone()
-        if user and user.get("is_active") is not False:
+        if user and user.get("is_active") not in (False, 0):
             reset_token = uuid.uuid4().hex
-            expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+            expiry = to_utc_naive(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1))
             cur.execute("""
-                UPDATE public.users
+                UPDATE users
                 SET reset_token = %s, reset_token_expiry = %s
                 WHERE id = %s;
             """, (reset_token, expiry, user["id"]))
@@ -281,7 +286,7 @@ def reset_password(req: ResetPasswordRequest):
     with get_db() as cur:
         cur.execute("""
             SELECT id, reset_token_expiry
-            FROM public.users
+            FROM users
             WHERE reset_token = %s;
         """, (req.token,))
         user = cur.fetchone()
@@ -298,7 +303,7 @@ def reset_password(req: ResetPasswordRequest):
 
         new_hash = hash_password(req.newPassword)
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET password_hash = %s,
                 reset_token = NULL,
                 reset_token_expiry = NULL,

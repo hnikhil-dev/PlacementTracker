@@ -5,20 +5,24 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Panel – Placement Tracker</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=strength-1">
+    <link rel="stylesheet" href="css/placements.css?v=1">
+    <link rel="stylesheet" href="css/reports.css?v=1">
+    <link rel="stylesheet" href="css/alumni.css?v=1">
+    <link rel="stylesheet" href="css/calendar.css?v=1">
+    <link rel="stylesheet" href="css/workspace-dashboard.css?v=1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        .admin-stat-bar { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:20px; }
-        @media (max-width:900px) { .admin-stat-bar { grid-template-columns:repeat(2,1fr); } }
+        .admin-stat-bar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:20px; }
+        @media (max-width:900px) { .admin-stat-bar { grid-template-columns:repeat(2,minmax(0,1fr)); } }
         .admin-stat {
             background:var(--white); border-radius:12px; padding:1.1rem 1.4rem;
-            border:1px solid var(--border); border-left:4px solid var(--primary);
+            border:1px solid var(--border);
             display:flex; align-items:center; gap:14px;
         }
         .admin-stat .asi { width:42px; height:42px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
-        .form-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; }
-        .form-grid-4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+        .form-grid-3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; }
+        .form-grid-4 { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
         @media (max-width:960px) { .form-grid-3, .form-grid-4 { grid-template-columns:1fr 1fr; } }
         @media (max-width:600px) { .form-grid-3, .form-grid-4 { grid-template-columns:1fr; } }
         .folder-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px),1fr)); gap:1.25rem; }
@@ -26,9 +30,9 @@
             background:var(--white); border:1.5px solid var(--border); border-radius:16px;
             padding:1.4rem; cursor:pointer; transition:all 0.2s;
         }
-        .year-folder-card:hover { transform:translateY(-3px); border-color:var(--primary); box-shadow:var(--shadow); }
-        .year-folder-card.active-year { border-left:5px solid var(--primary); }
-        .offer-tag { display:inline-block; padding:3px 10px; border-radius:6px; font-size:0.74rem; font-weight:600; }
+        .year-folder-card:hover { border-color:var(--control-border); }
+        .year-folder-card.active-year { border-color:var(--control-border); }
+        .offer-tag { display:inline-block; padding:3px 10px; border-radius:6px; font-size:var(--type-secondary); font-weight:600; }
         .badge-applied { background:var(--info-bg); color:var(--info-text); border:1px solid var(--info-border); }
         .badge-shortlisted { background:var(--ok-bg); color:var(--ok-text); border:1px solid var(--ok-border); }
         .badge-offered { background:var(--warn-bg); color:var(--warn-text); border:1px solid var(--warn-border); }
@@ -37,15 +41,13 @@
         #toast-admin { position:fixed; top:74px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
         .toast-item {
             background:var(--white); border-radius:10px; padding:12px 16px; box-shadow:var(--shadow-md);
-            display:flex; align-items:center; gap:10px; font-size:0.86rem; font-weight:500; pointer-events:all;
-            min-width:260px; border:1px solid var(--border); border-left:4px solid var(--primary);
+            display:flex; align-items:center; gap:10px; font-size:var(--type-secondary); font-weight:500; pointer-events:all;
+            min-width:260px; border:1px solid var(--border);
         }
-        .toast-success { border-left-color:var(--primary); }
-        .toast-error { border-left-color:var(--danger); }
-        .podium-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+        .podium-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
         @media (max-width:768px) { .podium-grid { grid-template-columns:1fr; } }
         .podium-card { border-radius:12px; padding:1.4rem; text-align:center; border:1px solid var(--border); background:var(--white); }
-        .csv-err-list { max-height:180px; overflow-y:auto; background:var(--danger-bg); border:1px solid var(--danger-border); border-radius:8px; padding:10px; margin-top:10px; font-size:0.8rem; color:var(--danger-text); }
+        .csv-err-list { max-height:180px; overflow-y:auto; background:var(--danger-bg); border:1px solid var(--danger-border); border-radius:8px; padding:10px; margin-top:10px; font-size:var(--type-secondary); color:var(--danger-text); }
 
         /* ===== ADMIN ERP LEFT SIDEBAR SHELL ===== */
         body.admin-shell .dashboard-container { display:block; min-height:100vh; }
@@ -57,8 +59,8 @@
         }
         body.admin-shell #adminSidebar .brand { margin:0 0 1rem; padding:0 0.5rem; font-size:1.12rem; }
         body.admin-shell .nav-group-label {
-            font-size:0.66rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;
-            color:rgba(255,255,255,0.45); padding:0.9rem 0.7rem 0.35rem; margin-top:0.2rem;
+            font-size:var(--type-caption); font-weight:700; letter-spacing:0.08em; text-transform:uppercase;
+            color:var(--nav-muted); padding:0.9rem 0.7rem 0.35rem; margin-top:0.2rem;
         }
         body.admin-shell #adminSidebar .nav-links {
             display:flex; flex-direction:column; align-items:stretch; gap:2px;
@@ -66,15 +68,15 @@
         }
         body.admin-shell #adminSidebar .nav-item {
             width:100%; height:auto; padding:0.6rem 0.75rem; border-bottom:none;
-            border-left:3px solid transparent; border-radius:8px; margin-bottom:1px;
-            font-size:0.84rem; justify-content:flex-start; color:rgba(226,232,240,0.78);
+            border-radius:var(--radius-sm); margin-bottom:1px;
+            font-size:var(--type-secondary); justify-content:flex-start; color:var(--nav-muted);
         }
         body.admin-shell #adminSidebar .nav-item:hover {
             background:rgba(255,255,255,0.07); color:#ffffff; border-bottom:none;
         }
         body.admin-shell #adminSidebar .nav-item.active {
-            background:rgba(16,185,129,0.16); color:#ffffff;
-            border-bottom:none; border-left-color:var(--primary-light); font-weight:600;
+            background:var(--nav-selected); color:var(--nav-fg);
+            border-bottom:none; font-weight:600;
         }
         body.admin-shell #adminSidebar .nav-badge { margin-left:auto; }
         body.admin-shell #adminSidebar .user-profile {
@@ -95,26 +97,34 @@
         .admin-topbar-dark-btn {
             background:var(--surface-subtle); color:var(--text); border:1px solid var(--border);
             padding:6px 11px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
-            font-size:0.8rem; font-weight:600; font-family:inherit; transition:var(--transition);
+            font-size:var(--type-secondary); font-weight:600; font-family:inherit; transition:var(--transition);
         }
         .admin-topbar-dark-btn:hover { border-color:var(--primary); color:var(--primary); }
         .stu-primary-bar {
-            display:grid; grid-template-columns:1.6fr 1fr 0.9fr 0.9fr auto; gap:10px; align-items:center;
+            display:grid; grid-template-columns:minmax(11rem, 1.5fr) repeat(3, minmax(0, 1fr)); gap:12px; align-items:end;
         }
         .adv-filters-drawer {
-            margin-top:14px; padding-top:14px; border-top:1px dashed var(--border);
+            margin-top:14px; padding-top:14px; border-top:1px solid var(--border);
         }
         .adv-group-title {
-            font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em;
-            color:var(--text-muted); margin:10px 0 6px;
+            font-size:var(--type-secondary); font-weight:700;
+            color:var(--dark); margin:14px 0 8px;
         }
         .bulk-strip {
             display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
             padding:10px 14px; background:var(--surface-subtle); border-bottom:1px solid var(--border);
         }
-        .bulk-strip.has-selection { background:var(--primary-glow); }
+        .bulk-strip.has-selection { background:var(--selection-bg); }
+        .student-row-actions summary {
+            min-height:var(--control-height); align-content:center; padding:0.35rem 0.55rem;
+            border:1px solid var(--control-border); border-radius:var(--radius);
+            font-size:var(--type-secondary); font-weight:600; white-space:nowrap; cursor:pointer;
+        }
+        .student-row-actions .record-actions { display:grid; gap:0.375rem; margin-top:0.375rem; }
+        .student-row-actions .btn { white-space:normal; }
         @media (max-width:1120px) {
             body.admin-shell .mobile-topbar { display:flex; }
+            body.admin-shell .mobile-topbar > .brand { margin:0; }
             body.admin-shell #adminSidebar {
                 transform:translateX(-100%); z-index:500; width:276px; max-width:85vw;
                 transition:transform 0.3s cubic-bezier(0.4,0,0.2,1);
@@ -122,14 +132,17 @@
             body.admin-shell #adminSidebar.open { transform:translateX(0); box-shadow:4px 0 30px rgba(0,0,0,0.25); }
             body.admin-shell .sidebar-close-btn { display:flex; align-items:center; justify-content:center; }
             body.admin-shell .sidebar-overlay.open { display:block; }
-            .admin-workspace-shell { margin-left:0; padding-top:56px; }
+            .admin-workspace-shell { margin-left:0; }
             .admin-topbar { position:static; padding:0.7rem 1rem; }
             .admin-topbar-actions { display:none !important; }
+            .admin-topbar #adminHeaderCrumb, .admin-topbar #adminHeaderCrumb + span,
+            .admin-topbar .fa-folder-tree, .admin-topbar #globalActiveTag { display:none; }
             body.admin-shell .main-content { padding:1rem; }
             .stu-primary-bar { grid-template-columns:1fr 1fr; }
         }
         @media (max-width:600px) {
-            .stu-primary-bar { grid-template-columns:1fr; }
+            .stu-primary-bar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+            .stu-primary-bar > :first-child, .stu-primary-bar > .workflow-actions { grid-column:1 / -1; }
         }
     </style>
 </head>
@@ -138,11 +151,11 @@
     <div id="toast-admin" aria-live="polite" aria-atomic="true"></div>
 
     <div class="mobile-topbar">
-        <button class="hamburger-btn" onclick="toggleAdminSidebar()" aria-label="Open menu"><i class="fas fa-bars"></i></button>
-        <div class="brand"><i class="fas fa-shield-halved"></i><span>T&amp;P Admin</span></div>
+        <button class="hamburger-btn" id="adminMenuButton" onclick="toggleAdminSidebar()" aria-label="Open menu" aria-controls="adminSidebar" aria-expanded="false"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+        <div class="brand"><span>T&amp;P Admin</span></div>
         <div class="mobile-topbar-actions">
-            <button class="hamburger-btn" onclick="adminToggleDark()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"><i class="fas fa-moon"></i></button>
-            <button class="hamburger-btn" onclick="logout()" title="Logout" aria-label="Logout"><i class="fas fa-sign-out-alt"></i></button>
+            <button class="hamburger-btn" onclick="adminToggleDark()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg></button>
+            <button class="hamburger-btn" onclick="logout()" title="Logout" aria-label="Logout"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
         </div>
     </div>
 
@@ -150,48 +163,102 @@
 
     <div class="dashboard-container">
         <aside class="sidebar" id="adminSidebar">
-            <button class="sidebar-close-btn" onclick="closeAdminSidebar()"><i class="fas fa-times"></i></button>
+            <button class="sidebar-close-btn" type="button" onclick="closeAdminSidebar()">Close menu</button>
             <div class="brand">
                 <i class="fas fa-shield-halved"></i>
                 <div>
                     <div>T&amp;P <span style="color:var(--primary-light)">Portal</span></div>
-                    <div style="font-size:0.68rem;font-weight:500;color:rgba(255,255,255,0.58);letter-spacing:0.03em;">Admin Console</div>
+                    <div style="font-size:var(--type-caption);font-weight:500;color:var(--nav-muted);letter-spacing:0.03em;">Admin Console</div>
                 </div>
             </div>
 
-            <div class="nav-group-label">Cohorts &amp; Directory</div>
-            <ul class="nav-links">
-                <li class="nav-item active" id="anav-years" onclick="switchTab('years')"><i class="fas fa-folder-open"></i> Academic Years</li>
-                <li class="nav-item" id="anav-students" onclick="switchTab('students')"><i class="fas fa-user-graduate"></i> Students <span class="nav-badge" id="studentBadge">0</span></li>
-                <li class="nav-item" id="anav-rankings" onclick="switchTab('rankings')"><i class="fas fa-ranking-star"></i> Rankings</li>
-            </ul>
-
-            <div class="nav-group-label">Recruitment &amp; Drives</div>
-            <ul class="nav-links">
-                <li class="nav-item" id="anav-post-job" onclick="switchTab('post-job')"><i class="fas fa-plus-circle"></i> Post Drive</li>
-                <li class="nav-item" id="anav-apply-student" onclick="switchTab('apply-student')"><i class="fas fa-file-signature"></i> Nominate Student</li>
-                <li class="nav-item" id="anav-applicants" onclick="switchTab('applicants')"><i class="fas fa-users"></i> Applicants <span class="nav-badge" id="totalBadge">0</span></li>
-                <li class="nav-item" id="anav-companies" onclick="switchTab('companies')"><i class="fas fa-building"></i> Companies &amp; CRM</li>
-            </ul>
-
-            <div class="nav-group-label">Readiness &amp; Visits</div>
-            <ul class="nav-links">
-                <li class="nav-item" id="anav-assessments" onclick="switchTab('assessments')"><i class="fas fa-clipboard-check"></i> Assessments</li>
-                <li class="nav-item" id="anav-training" onclick="switchTab('training')"><i class="fas fa-chalkboard-teacher"></i> Training &amp; Needs</li>
-                <li class="nav-item" id="anav-visits" onclick="switchTab('visits')"><i class="fas fa-industry"></i> Industrial Visits</li>
-            </ul>
-
-            <div class="nav-group-label">Governance</div>
-            <ul class="nav-links">
-                <li class="nav-item" id="anav-policies" onclick="switchTab('policies')"><i class="fas fa-sliders-h"></i> Policies &amp; Staff</li>
-                <li class="nav-item" id="anav-stats" onclick="switchTab('stats')"><i class="fas fa-chart-bar"></i> Analytics &amp; Audit</li>
-            </ul>
+            <nav aria-label="Admin workspace">
+                <ul class="nav-links">
+                    <li class="nav-item active" id="anav-dashboard" onclick="switchTab('dashboard')">
+                        <button class="workspace-nav-button" type="button" aria-current="page">Dashboard</button>
+                    </li>
+                    <li class="nav-item" id="anav-calendar" onclick="switchTab('calendar')">
+                        <button class="workspace-nav-button" type="button">Calendar</button>
+                    </li>
+                    <li class="nav-item" id="anav-backlog" onclick="switchTab('backlog')">
+                        <button class="workspace-nav-button" type="button">Activity Backlog</button>
+                    </li>
+                </ul>
+                <details class="workspace-nav-group" open>
+                    <summary>Students and outcomes</summary>
+                    <ul class="nav-links">
+                        <li class="nav-item" id="anav-students" onclick="switchTab('students')">
+                            <button class="workspace-nav-button" type="button">Students <span class="nav-badge" id="studentBadge"></span></button>
+                        </li>
+                        <li class="nav-item" id="anav-placements" onclick="switchTab('placements')">
+                            <button class="workspace-nav-button" type="button">Placements</button>
+                        </li>
+                        <li class="nav-item" id="anav-higher-studies" onclick="switchTab('higher-studies')">
+                            <button class="workspace-nav-button" type="button">Higher Studies</button>
+                        </li>
+                        <li class="nav-item" id="anav-alumni" onclick="switchTab('alumni')">
+                            <button class="workspace-nav-button" type="button">Alumni</button>
+                        </li>
+                        <li class="nav-item" id="anav-reports" onclick="switchTab('reports')">
+                            <button class="workspace-nav-button" type="button">Annual Reports</button>
+                        </li>
+                        <li class="nav-item" id="anav-rankings" onclick="switchTab('rankings')">
+                            <button class="workspace-nav-button" type="button">Rankings</button>
+                        </li>
+                    </ul>
+                </details>
+                <details class="workspace-nav-group">
+                    <summary>Recruitment</summary>
+                    <ul class="nav-links">
+                        <li class="nav-item" id="anav-post-job" onclick="switchTab('post-job')">
+                            <button class="workspace-nav-button" type="button">Post Drive</button>
+                        </li>
+                        <li class="nav-item" id="anav-apply-student" onclick="switchTab('apply-student')">
+                            <button class="workspace-nav-button" type="button">Nominate Student</button>
+                        </li>
+                        <li class="nav-item" id="anav-applicants" onclick="switchTab('applicants')">
+                            <button class="workspace-nav-button" type="button">Applicants <span class="nav-badge" id="totalBadge"></span></button>
+                        </li>
+                        <li class="nav-item" id="anav-companies" onclick="switchTab('companies')">
+                            <button class="workspace-nav-button" type="button">Companies &amp; CRM</button>
+                        </li>
+                    </ul>
+                </details>
+                <details class="workspace-nav-group">
+                    <summary>Training and visits</summary>
+                    <ul class="nav-links">
+                        <li class="nav-item" id="anav-assessments" onclick="switchTab('assessments')">
+                            <button class="workspace-nav-button" type="button">Assessments</button>
+                        </li>
+                        <li class="nav-item" id="anav-training" onclick="switchTab('training')">
+                            <button class="workspace-nav-button" type="button">Training &amp; Needs</button>
+                        </li>
+                        <li class="nav-item" id="anav-visits" onclick="switchTab('visits')">
+                            <button class="workspace-nav-button" type="button">Industrial Visits</button>
+                        </li>
+                    </ul>
+                </details>
+                <details class="workspace-nav-group">
+                    <summary>Administration</summary>
+                    <ul class="nav-links">
+                        <li class="nav-item" id="anav-years" onclick="switchTab('years')">
+                            <button class="workspace-nav-button" type="button">Academic Years</button>
+                        </li>
+                        <li class="nav-item" id="anav-policies" onclick="switchTab('policies')">
+                            <button class="workspace-nav-button" type="button">Policies &amp; Staff</button>
+                        </li>
+                        <li class="nav-item" id="anav-stats" onclick="switchTab('stats')">
+                            <button class="workspace-nav-button" type="button">Analytics &amp; Audit</button>
+                        </li>
+                    </ul>
+                </details>
+            </nav>
 
             <div class="user-profile">
                 <div class="user-avatar" style="background:var(--primary);">A</div>
                 <div style="overflow:hidden;min-width:0;flex:1;">
-                    <div style="font-weight:600;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Placement Officer</div>
-                    <div style="font-size:0.76rem;color:rgba(255,255,255,0.68);cursor:pointer;" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</div>
+                    <div style="font-weight:600;font-size:var(--type-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Placement Officer</div>
+                    <div style="font-size:var(--type-secondary);color:var(--nav-muted);cursor:pointer;" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</div>
                 </div>
             </div>
         </aside>
@@ -200,10 +267,10 @@
             <!-- Top Institutional Utility Bar -->
             <header class="admin-topbar">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                    <span id="adminHeaderCrumb" style="font-weight:700;font-size:0.95rem;color:var(--dark);">Academic Years</span>
+                    <span id="adminHeaderCrumb" style="font-weight:700;font-size:0.95rem;color:var(--dark);">Dashboard</span>
                     <span style="color:var(--border);">|</span>
-                    <i class="fas fa-folder-tree" style="color:var(--primary);font-size:0.85rem;"></i>
-                    <select id="globalYearSelect" class="filter-select" style="width:auto;min-width:155px;padding:6px 10px;" onchange="onGlobalYearChange()"></select>
+                    <i class="fas fa-folder-tree" style="color:var(--primary);font-size:var(--type-secondary);"></i>
+                    <select aria-label="Academic year" id="globalYearSelect" class="filter-select" style="width:auto;min-width:155px;" onchange="onGlobalYearChange()"></select>
                     <span id="globalActiveTag" class="tag hidden">Active Year</span>
                 </div>
                 <div class="admin-topbar-actions" style="display:flex;align-items:center;gap:8px;">
@@ -222,11 +289,19 @@
             <main class="main-content">
 
             <!-- ========== TAB: ACADEMIC YEARS DIRECTORY ========== -->
-            <div id="tab-years">
+            <div id="tab-dashboard">
+                <div class="header workflow-header">
+                    <div><h1>Placement dashboard</h1><p id="workspaceDashboardContext" class="workflow-context"></p></div>
+                    <button type="button" class="btn btn-outline" id="workspaceDashboardRefresh">Refresh</button>
+                </div>
+                <div id="workspaceDashboardContent" aria-busy="true"><p class="workflow-state" role="status">Loading dashboard…</p></div>
+            </div>
+
+            <div id="tab-years" class="hidden">
                 <div class="header">
                     <div>
                         <h1>Academic Year Folder Directory</h1>
-                        <p style="color:var(--text-muted);font-size:0.9rem;">Create academic years, switch active year for students, open any folder, or promote cohorts.</p>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Create academic years, switch active year for students, open any folder, or promote cohorts.</p>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         <button class="btn btn-outline" onclick="openPromoteModal()"><i class="fas fa-level-up-alt"></i> Promote Cohort</button>
@@ -238,133 +313,220 @@
 
             <!-- ========== TAB: STUDENTS & MULTI-CRITERIA FILTRATION ========== -->
             <div id="tab-students" class="hidden">
-                <div class="header">
+                <div class="header workflow-header">
                     <div>
-                        <h1>Student Filtration &amp; Cohort Directory</h1>
-                        <p id="studentSubtitle" style="color:var(--text-muted);font-size:0.88rem;">Filter students by academics, branch, ATKT, consent, assessments, offers, or drive match.</p>
+                        <h1>Student directory</h1>
+                        <p id="strengthTotal" class="workflow-context" role="status"></p>
                     </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                        <button class="btn btn-outline" onclick="exportFilteredStudentsCsv()"><i class="fas fa-file-csv"></i> Export CSV</button>
-                        <button class="btn btn-primary" onclick="runStudentFilter()"><i class="fas fa-filter"></i> Apply Filters</button>
-                    </div>
+                    <button type="button" id="strengthToggle" class="btn btn-outline" aria-controls="strengthPanel" aria-expanded="false" onclick="toggleStudentStrength()">View strength by branch</button>
                 </div>
 
-                <div class="card" style="margin-bottom:1.25rem;padding:1rem 1.2rem;">
-                    <div class="stu-primary-bar">
-                        <input type="text" id="fSearch" class="form-input" placeholder="Search name, email, roll no..." onkeydown="if(event.key==='Enter'){event.preventDefault();runStudentFilter(1);}">
-                        <select id="fBranch" class="filter-select" onchange="runStudentFilter(1)"><option value="">All Branches</option></select>
-                        <select id="fStudyYear" class="filter-select" onchange="runStudentFilter(1)">
-                            <option value="">All Study Years</option>
-                            <option value="1">1st Year</option><option value="2">2nd Year</option>
-                            <option value="3">3rd Year</option><option value="4">4th Year</option>
-                        </select>
-                        <select id="fVerif" class="filter-select" onchange="runStudentFilter(1)">
-                            <option value="">All Exam Status</option>
-                            <option value="Verified">Verified</option>
-                            <option value="Pending">Pending</option>
-                            <option value="Rejected">Rejected</option>
-                        </select>
-                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                            <button type="button" class="btn btn-outline" id="btnToggleAdvFilters" onclick="toggleStudentAdvFilters()">
-                                <i class="fas fa-sliders-h"></i> Filters <span id="advFilterBadge" class="nav-badge hidden" style="margin-left:2px;">0</span>
-                            </button>
-                            <button type="button" class="btn btn-outline" onclick="resetStudentFilters()" title="Clear all filters"><i class="fas fa-undo"></i></button>
-                        </div>
+                <section id="strengthPanel" class="card workflow-panel hidden" aria-labelledby="strengthHeading">
+                    <div class="directory-heading">
+                        <h2 id="strengthHeading">Student strength</h2>
+                        <button type="button" id="exportStrength" class="btn btn-outline" onclick="exportStrengthCsv()" disabled>Export summary CSV</button>
                     </div>
+                    <p class="record-meta">Select a count to replace the current filters and view those students.</p>
+                    <div id="strengthContent"></div>
+                </section>
+
+                <form id="studentFilters" class="card workflow-panel" onsubmit="event.preventDefault();runStudentFilter(1, 'apply')" novalidate>
+                    <div class="stu-primary-bar">
+                        <label class="filter-field">
+                            Search
+                            <input type="text" id="fSearch" class="form-input" placeholder="Name, email or roll no.">
+                        </label>
+                        <label class="filter-field">
+                            Branch
+                            <select id="fBranch" class="filter-select" onchange="runStudentFilter(1)"><option value="">All Branches</option></select>
+                        </label>
+                        <label class="filter-field">
+                            Study year
+                            <select id="fStudyYear" class="filter-select" onchange="runStudentFilter(1)">
+                                <option value="">All years</option>
+                                <option value="1">1st Year</option><option value="2">2nd Year</option>
+                                <option value="3">3rd Year</option><option value="4">4th Year</option>
+                            </select>
+                        </label>
+                        <label class="filter-field">
+                            Verification
+                            <select id="fVerif" class="filter-select" onchange="runStudentFilter(1)">
+                                <option value="">All statuses</option>
+                                <option value="Verified">Verified</option>
+                                <option value="Pending">Pending</option>
+                                <option value="Rejected">Rejected</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="directory-ranges">
+                        <fieldset>
+                            <legend>Aggregate (%)</legend>
+                            <div class="range-pair">
+                                <input type="number" id="fMinAgg" aria-label="Minimum Aggregate (%)" inputmode="decimal" min="0" max="100" step="0.01" class="form-input" placeholder="Min">
+                                <span>to</span>
+                                <input type="number" id="fMaxAgg" aria-label="Maximum Aggregate (%)" inputmode="decimal" min="0" max="100" step="0.01" class="form-input" placeholder="Max">
+                            </div>
+                        </fieldset>
+                        <fieldset>
+                            <legend>CGPA</legend>
+                            <div class="range-pair">
+                                <input type="number" id="fMinCgpa" aria-label="Minimum CGPA" inputmode="decimal" min="0" max="10" step="0.01" class="form-input" placeholder="Min">
+                                <span>to</span>
+                                <input type="number" id="fMaxCgpa" aria-label="Maximum CGPA" inputmode="decimal" min="0" max="10" step="0.01" class="form-input" placeholder="Max">
+                            </div>
+                        </fieldset>
+                    </div>
+                    <p id="rangeError" class="hidden" role="alert"></p>
 
                     <div id="stuAdvFilters" class="adv-filters-drawer hidden">
-                        <div class="adv-group-title">Academic Cutoffs &amp; Admission</div>
+                        <div class="adv-group-title">Marks and admission</div>
                         <div class="form-grid-4">
-                            <input type="number" id="fMin10" step="0.1" class="form-input" placeholder="Min 10th %">
-                            <input type="number" id="fMin12" step="0.1" class="form-input" placeholder="Min 12th/Dip %">
-                            <input type="number" id="fMinAgg" step="0.1" class="form-input" placeholder="Min Aggregate %">
-                            <input type="number" id="fMinCgpa" step="0.1" class="form-input" placeholder="Min CGPA">
-                            <select id="fDse" class="filter-select">
-                                <option value="">All Admission Types</option>
-                                <option value="regular">Regular (12th)</option>
-                                <option value="dse">DSE (Diploma)</option>
-                            </select>
-                            <select id="fAtkt" class="filter-select">
-                                <option value="">All ATKT</option>
-                                <option value="zero">0 ATKT Only</option>
-                                <option value="carrying">Carrying ATKT</option>
-                            </select>
+                            <label class="filter-field">
+                                Min. 10th %
+                                <input type="number" id="fMin10" step="0.1" class="form-input" placeholder="Min 10th %">
+                            </label>
+                            <label class="filter-field">
+                                Min. 12th / diploma %
+                                <input type="number" id="fMin12" step="0.1" class="form-input" placeholder="Min 12th/Dip %">
+                            </label>
+                            <label class="filter-field">
+                                Admission type
+                                <select id="fDse" class="filter-select">
+                                    <option value="">All Admission Types</option>
+                                    <option value="regular">Regular (12th)</option>
+                                    <option value="dse">DSE (Diploma)</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                ATKT
+                                <select id="fAtkt" class="filter-select">
+                                    <option value="">All ATKT</option>
+                                    <option value="zero">0 ATKT Only</option>
+                                    <option value="carrying">Carrying ATKT</option>
+                                </select>
+                            </label>
                         </div>
 
-                        <div class="adv-group-title">Consent, Career Track &amp; Assessments</div>
+                        <div class="adv-group-title">Consent, career track and assessments</div>
                         <div class="form-grid-4">
-                            <select id="fCareer" class="filter-select">
-                                <option value="">All Career Tracks</option>
-                                <option value="Placement">Placement</option>
-                                <option value="Higher Studies">Higher Studies</option>
-                                <option value="Startup">Startup</option>
-                                <option value="Already Employed">Already Employed</option>
-                            </select>
-                            <select id="fConsent" class="filter-select">
-                                <option value="">All Consent</option>
-                                <option value="signed">Consent Signed</option>
-                                <option value="unsigned">Unsigned</option>
-                            </select>
-                            <select id="fEnglish" class="filter-select">
-                                <option value="">All English Levels</option>
-                                <option value="Excellent">Excellent</option><option value="Good">Good</option>
-                                <option value="Average">Average</option><option value="Poor">Poor</option>
-                            </select>
-                            <select id="fAssess" class="filter-select">
-                                <option value="">All Assessment Status</option>
-                                <option value="qualified">Drive Qualified</option>
-                                <option value="needs_grooming">Needs Grooming</option>
-                                <option value="failed_mock">Failed Mock</option>
-                            </select>
-                            <select id="fOffers" class="filter-select">
-                                <option value="">All Offer Counts</option>
-                                <option value="0">0 Offers</option>
-                                <option value="1">1 Offer</option>
-                                <option value="2_maxed">2+ Maxed Out</option>
-                            </select>
-                            <select id="fMatchDrive" class="filter-select">
-                                <option value="">Preset: Match to Drive...</option>
-                            </select>
+                            <label class="filter-field">
+                                Career track
+                                <select id="fCareer" class="filter-select">
+                                    <option value="">All Career Tracks</option>
+                                    <option value="Placement">Placement</option>
+                                    <option value="Higher Studies">Higher Studies</option>
+                                    <option value="Startup">Startup</option>
+                                    <option value="Already Employed">Already Employed</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                Consent
+                                <select id="fConsent" class="filter-select">
+                                    <option value="">All Consent</option>
+                                    <option value="signed">Consent Signed</option>
+                                    <option value="unsigned">Unsigned</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                English level
+                                <select id="fEnglish" class="filter-select">
+                                    <option value="">All English Levels</option>
+                                    <option value="Excellent">Excellent</option><option value="Good">Good</option>
+                                    <option value="Average">Average</option><option value="Poor">Poor</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                Assessments
+                                <select id="fAssess" class="filter-select">
+                                    <option value="">All Assessment Status</option>
+                                    <option value="qualified">Drive Qualified</option>
+                                    <option value="needs_grooming">Needs Grooming</option>
+                                    <option value="failed_mock">Failed Mock</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                Offers
+                                <select id="fOffers" class="filter-select">
+                                    <option value="">All Offer Counts</option>
+                                    <option value="0">0 Offers</option>
+                                    <option value="1">1 Offer</option>
+                                    <option value="2_maxed">2+ Maxed Out</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">
+                                Match to drive
+                                <select id="fMatchDrive" class="filter-select">
+                                    <option value="">Preset: Match to Drive...</option>
+                                </select>
+                            </label>
                         </div>
 
-                        <div class="adv-group-title">Skills, Location &amp; Expectations</div>
+                        <div class="adv-group-title">Skills, location and expected pay</div>
                         <div class="form-grid-3">
-                            <input type="text" id="fSkills" class="form-input" placeholder="Required Verified Skills (comma-sep)">
-                            <input type="text" id="fLocation" class="form-input" placeholder="Preferred Location">
-                            <input type="number" id="fMaxPkg" step="0.5" class="form-input" placeholder="Max Expected Package (LPA)">
+                            <label class="filter-field">
+                                Verified skills
+                                <input type="text" id="fSkills" class="form-input" placeholder="Required Verified Skills (comma-sep)">
+                            </label>
+                            <label class="filter-field">
+                                Preferred location
+                                <input type="text" id="fLocation" class="form-input" placeholder="Preferred Location">
+                            </label>
+                            <label class="filter-field">
+                                Maximum package (LPA)
+                                <input type="number" id="fMaxPkg" step="0.5" class="form-input" placeholder="Max Expected Package (LPA)">
+                            </label>
                         </div>
                     </div>
-                </div>
+                    <div class="workflow-actions directory-filter-actions">
+                        <span class="record-meta hidden" id="filterChanges" role="status">Apply filters to update the list.</span>
+                        <button type="button" class="btn btn-outline" id="btnToggleAdvFilters" aria-controls="stuAdvFilters" aria-expanded="false" onclick="toggleStudentAdvFilters()">
+                            More filters <span id="advFilterBadge" class="nav-badge hidden" style="margin-left:2px;">0</span>
+                        </button>
+                        <button type="button" class="btn btn-outline" onclick="resetStudentFilters()">Clear filters</button>
+                        <button type="submit" class="btn btn-primary">Apply filters</button>
+                    </div>
+                </form>
 
-                <div class="card" style="padding:0;">
-                    <div id="adminBulkActionBar" class="bulk-strip">
-                        <span style="font-size:0.82rem;font-weight:600;color:var(--dark);" id="selectedCountLabel">0 selected</span>
-                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                            <select id="bulkTargetSelect" class="filter-select filter-select-fluid" style="max-width:260px;padding:6px 10px;">
-                                <option value="">-- Select Drive / Session / Visit --</option>
-                            </select>
-                            <button class="btn btn-outline" style="padding:5px 10px;font-size:0.78rem;" onclick="bulkAction('drive')"><i class="fas fa-paper-plane"></i> Nominate</button>
-                            <button class="btn btn-outline" style="padding:5px 10px;font-size:0.78rem;" onclick="bulkAction('training')"><i class="fas fa-chalkboard"></i> Enroll</button>
-                            <button class="btn btn-outline" style="padding:5px 10px;font-size:0.78rem;" onclick="bulkAction('visit')"><i class="fas fa-industry"></i> Visit</button>
-                        </div>
+                <div class="directory-heading" id="directoryResults" tabindex="-1">
+                    <div>
+                        <h2 id="studentSubtitle" role="status"></h2>
+                        <p class="record-meta" id="resultContext"></p>
                     </div>
-                    <div class="table-responsive">
-                        <table>
+                    <button type="button" id="exportStudents" class="btn btn-outline" onclick="exportFilteredStudentsCsv()" disabled>Export filtered CSV</button>
+                </div>
+                <div class="card records-panel">
+                    <div id="adminBulkActionBar" class="bulk-strip">
+                        <span style="font-size:var(--type-secondary);font-weight:600;color:var(--dark);" id="selectedCountLabel">Select students to use bulk actions</span>
+                        <fieldset class="workflow-actions directory-bulk-controls" aria-label="Actions for selected students" disabled>
+                            <select id="bulkTargetSelect" class="filter-select filter-select-fluid" aria-label="Drive, training session or visit">
+                                <option value="">Select drive, session or visit</option>
+                            </select>
+                            <button class="btn btn-outline" onclick="bulkAction('drive')">Nominate</button>
+                            <button class="btn btn-outline" onclick="bulkAction('training')">Enroll</button>
+                            <button class="btn btn-outline" onclick="bulkAction('visit')">Register for visit</button>
+                        </fieldset>
+                    </div>
+                    <p class="directory-scroll-hint record-meta">Scroll the table to see more columns.</p>
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Student records">
+                        <table class="student-directory-table">
                             <thead>
                                 <tr>
-                                    <th><input type="checkbox" id="selectAllStudents" onchange="toggleSelectAllStudents(this.checked)"></th>
+                                    <th class="row-select"><input type="checkbox" id="selectAllStudents" aria-label="Select all students on this page" onchange="toggleSelectAllStudents(this.checked)"><label for="selectAllStudents" class="directory-mobile-label">Select this page</label></th>
                                     <th>Student</th>
-                                    <th>Branch / Yr</th>
-                                    <th>10th / 12th(Dip) / Agg / CGPA</th>
-                                    <th>ATKT</th>
-                                    <th>Exam Status</th>
-                                    <th>Track / Consent</th>
-                                    <th>Assessments</th>
-                                    <th>Offers</th>
+                                    <th>Branch / year</th>
+                                    <th class="directory-number">Aggregate</th>
+                                    <th class="directory-number">CGPA</th>
+                                    <th class="directory-number">ATKT</th>
+                                    <th>Verification</th>
+                                    <th>Track / consent</th>
+                                    <th class="directory-number">Offers</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
-                            <tbody id="studentList"></tbody>
+                            <tbody id="studentList">
+                                <tr><td colspan="10" class="workflow-state" role="status"><p>Loading students…</p></td></tr>
+                            </tbody>
                         </table>
                     </div>
                     <div id="studentPaginationBar" class="pagination-bar"></div>
@@ -376,7 +538,7 @@
                 <div class="header">
                     <div>
                         <h1>Post New Opportunity</h1>
-                        <p style="color:var(--text-muted);font-size:0.9rem;">Scoped to the selected Academic Year with per-drive eligibility rules.</p>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Scoped to the selected Academic Year with per-drive eligibility rules.</p>
                     </div>
                 </div>
 
@@ -476,7 +638,7 @@
                 <div class="header">
                     <div>
                         <h1>Nominate / Apply for Student</h1>
-                        <p style="color:var(--text-muted);font-size:0.9rem;">Hard gates (Exam verification, consent, not employed, &lt; max offers) are never bypassed.</p>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Hard gates (Exam verification, consent, not employed, &lt; max offers) are never bypassed.</p>
                     </div>
                 </div>
                 <div class="card" style="max-width:680px; border-top:4px solid var(--primary);">
@@ -489,7 +651,7 @@
                             <label class="form-label">Select Opportunity *</label>
                             <select id="applyInternshipSelect" class="form-input" required></select>
                         </div>
-                        <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:0.88rem;">
+                        <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:var(--type-secondary);">
                             <input type="checkbox" id="applyOverrideCheck" onchange="document.getElementById('applyOverrideReasonWrap').classList.toggle('hidden', !this.checked)">
                             Override soft drive criteria (CGPA/ATKT/branch/assessment cutoffs)
                         </label>
@@ -509,7 +671,7 @@
                 <div class="header">
                     <div>
                         <h1>Student Applications</h1>
-                        <p id="appSubtitle" style="color:var(--text-muted);font-size:0.9rem;">Loading...</p>
+                        <p id="appSubtitle" style="color:var(--text-muted);font-size:var(--type-secondary);">Loading...</p>
                     </div>
                     <div style="display:flex;gap:10px;flex-wrap:wrap;width:100%;max-width:600px;">
                         <input type="text" id="adminSearch" class="form-input toolbar-search" placeholder="Search student / role...">
@@ -525,7 +687,7 @@
                     </div>
                 </div>
                 <div class="card" style="padding:0;">
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Applications">
                         <table>
                             <thead>
                                 <tr>
@@ -539,12 +701,226 @@
                 </div>
             </div>
 
+            <section id="tab-placements" class="hidden">
+                <div id="placementRegister">
+                    <div class="header workflow-header">
+                        <div><h1>Placements</h1><p id="placementCount" class="workflow-context" role="status"></p></div>
+                        <button type="button" id="placementNew" class="btn btn-primary">Record placement</button>
+                    </div>
+                    <div class="card workflow-panel">
+                        <p class="record-meta">Offers from Applicants appear here automatically. Use Record placement for other offers.</p>
+                        <div class="placement-filters">
+                            <label class="filter-field">Search
+                                <input class="form-input" type="search" id="placementSearch" placeholder="Student, roll no., company or role">
+                            </label>
+                            <label class="filter-field">Status
+                                <select id="placementFilter" class="filter-select">
+                                    <option value="">All statuses</option><option value="active">Active offers</option>
+                                    <option>Offered</option><option>Accepted</option>
+                                    <option>Joined</option><option>Declined</option><option>Revoked</option><option>Declined / revoked</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">Source
+                                <select id="placementSource" class="filter-select">
+                                    <option value="">All offers</option><option>On campus</option><option>Off campus</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">Proof
+                                <select id="placementEvidence" class="filter-select">
+                                    <option value="">All records</option><option value="no">No file</option><option value="yes">File attached</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                    <div id="placementList" class="card records-panel"></div>
+                </div>
+                <form id="placementForm" class="hidden">
+                    <div class="header workflow-header">
+                        <div><h1 id="placementHeading" tabindex="-1">Record placement</h1><p class="workflow-context" id="placementYear"></p></div>
+                        <button class="btn btn-outline" type="button" id="placementCancel">Back to placements</button>
+                    </div>
+                    <fieldset id="placementFields" class="card workflow-panel">
+                        <h2>Student</h2>
+                        <div id="placementPicker" class="placement-grid">
+                            <label class="filter-field">Find a student
+                                <input type="search" id="placementStudentSearch" class="form-input" placeholder="Name, email or roll no.">
+                            </label>
+                            <label class="filter-field">Student *
+                                <select id="placementStudent" class="filter-select" required></select>
+                            </label>
+                        </div>
+                        <p id="placementIdentity" class="record-meta" role="status"></p>
+                        <h2>Company and package</h2>
+                        <div class="placement-grid">
+                            <label class="filter-field">Company *<input name="company_name" class="form-input" maxlength="255" required></label>
+                            <label class="filter-field">Job title *<input name="role_title" class="form-input" maxlength="255" required></label>
+                            <label class="filter-field">Package (₹ lakh per year)<input name="package_lpa" type="number" min="0.01" max="999999.99" step="0.01" inputmode="decimal" class="form-input" placeholder="e.g. 6.5"></label>
+                            <label class="filter-field">Work location<input name="location" class="form-input" maxlength="255"></label>
+                            <label class="filter-field">Source *<select name="source" class="filter-select"><option>On campus</option><option>Off campus</option></select></label>
+                            <label class="filter-field">Selection date *<input name="selection_date" type="date" class="form-input" required></label>
+                            <label class="filter-field">Status *<select name="status" class="filter-select"></select></label>
+                            <label class="filter-field">Expected joining date<input name="expected_joining" type="date" class="form-input"></label>
+                            <label class="filter-field hidden">Actual joining date *<input name="joined_on" type="date" class="form-input"></label>
+                            <label class="filter-field hidden">Reason for closing the offer *<input name="closure_reason" maxlength="500" class="form-input"></label>
+                        </div>
+                        <p id="placementOutcome" class="record-meta"></p>
+                        <h2>Confirmation and proof</h2>
+                        <div class="placement-grid">
+                            <label class="filter-field">How was the offer confirmed?
+                                <select name="confirmation" class="filter-select">
+                                    <option value="">Awaiting confirmation</option><option>Offer letter</option><option>Email</option>
+                                    <option>Company list</option><option>Phone</option><option>WhatsApp</option><option>Other</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">Attach proof
+                                <input id="placementFiles" class="form-input" type="file" accept=".pdf,.jpg,.jpeg,.png" multiple aria-describedby="proofHelp">
+                            </label>
+                        </div>
+                        <p id="proofHelp" class="record-meta">Up to 3 files per offer, 5 MB each. Use a PDF, JPG or PNG. Only placement staff can download them.</p>
+                        <div id="placementDownloads" class="workflow-actions"></div>
+                        <label class="filter-field">Staff notes<textarea name="remarks" class="form-input" maxlength="2000" rows="2"></textarea></label>
+                    </fieldset>
+                    <p id="placementError" role="alert" tabindex="-1"></p>
+                    <div class="workflow-actions">
+                        <button type="submit" class="btn btn-primary" id="placementSave">Save placement</button>
+                        <span class="record-meta">* Required</span>
+                    </div>
+                </form>
+            </section>
+
+            <section id="tab-higher-studies" class="hidden">
+                <div id="admissionRegister">
+                    <div class="header workflow-header">
+                        <div><h1>Higher Studies</h1><p class="workflow-context" id="admissionCount" role="status"></p></div>
+                        <button type="button" id="admissionNew" class="btn btn-primary" disabled>Record admission</button>
+                    </div>
+                    <div class="card workflow-panel admission-filters">
+                        <label class="filter-field">Search
+                            <input class="form-input" type="search" id="admissionSearch" placeholder="Student, roll no. or institution">
+                        </label>
+                        <label class="filter-field">Status
+                            <select id="admissionFilter" class="filter-select">
+                                <option value="">All statuses</option><option>Applied</option><option>Admitted</option>
+                                <option>Enrolled</option><option>Declined</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="admissionList" class="card records-panel report-records"></div>
+                </div>
+                <form id="admissionForm" class="hidden">
+                    <div class="header workflow-header">
+                        <div><h1 id="admissionHeading" tabindex="-1">Record admission</h1><p class="workflow-context" id="admissionYear"></p></div>
+                        <button class="btn btn-outline" type="button" id="admissionCancel">Back to Higher Studies</button>
+                    </div>
+                    <fieldset id="admissionFields" class="card workflow-panel">
+                        <div id="admissionPicker" class="placement-grid">
+                            <label class="filter-field">Find a student
+                                <input type="search" id="admissionStudentSearch" class="form-input" placeholder="Name, email or roll no.">
+                            </label>
+                            <label class="filter-field">Student *
+                                <select id="admissionStudent" class="filter-select" required></select>
+                            </label>
+                        </div>
+                        <p id="admissionIdentity" class="record-meta" role="status"></p>
+                        <div class="placement-grid">
+                            <label class="filter-field">University or college *
+                                <input name="institution" class="form-input" maxlength="255" required>
+                            </label>
+                            <label class="filter-field">Course *
+                                <input name="course" class="form-input" maxlength="255" required>
+                            </label>
+                            <label class="filter-field">Country *
+                                <input name="country" class="form-input" maxlength="100" placeholder="e.g. India" required>
+                            </label>
+                            <label class="filter-field">Admission year *
+                                <input name="admission_year" type="number" min="1900" max="2199" step="1" class="form-input" required>
+                            </label>
+                            <label class="filter-field">Status *
+                                <select name="status" class="filter-select" required>
+                                    <option value="">Choose a status</option><option>Applied</option><option>Admitted</option>
+                                    <option>Enrolled</option><option>Declined</option>
+                                </select>
+                            </label>
+                            <label class="filter-field">Admission proof
+                                <input id="admissionProof" class="form-input" type="file" accept=".pdf,.jpg,.jpeg,.png" aria-describedby="admissionProofHelp">
+                            </label>
+                        </div>
+                        <p id="admissionProofHelp" class="record-meta">Optional PDF, JPG or PNG, up to 5 MB. Placement staff only.</p>
+                        <button class="directory-details-link hidden" type="button" id="admissionDownload">Download current proof</button>
+                        <label class="filter-field admission-notes">Staff notes
+                            <textarea name="remarks" rows="3" maxlength="2000" class="form-input"></textarea>
+                        </label>
+                    </fieldset>
+                    <p id="admissionError" role="alert" tabindex="-1"></p>
+                    <div class="workflow-actions">
+                        <button type="submit" class="btn btn-primary" id="admissionSave">Save admission</button>
+                        <span class="record-meta">* Required</span>
+                    </div>
+                </form>
+            </section>
+
+            <section id="tab-reports" class="hidden">
+                <div class="header workflow-header">
+                    <div><h1>Annual Reports</h1><p class="workflow-context" id="reportsYear"></p></div>
+                </div>
+                <div class="card workflow-panel report-toolbar">
+                    <label class="filter-field">Report
+                        <select id="annualReportKind" class="filter-select">
+                            <option value="summary">Annual summary</option><option value="selected">Selected students</option>
+                            <option value="joined">Joined students</option>
+                            <option value="higher-studies">Higher studies students</option>
+                            <option value="branches">Branch-wise outcomes</option><option value="companies">Company-wise placements</option>
+                        </select>
+                    </label>
+                    <div class="workflow-actions" id="annualReportDownloads" aria-label="Download this report">
+                        <button type="button" class="btn btn-outline" data-format="csv" aria-label="Download report as CSV" disabled>CSV</button>
+                        <button type="button" class="btn btn-outline" data-format="xlsx" aria-label="Download report as Excel" disabled>Excel</button>
+                        <button type="button" class="btn btn-outline" data-format="pdf" aria-label="Download report as PDF" disabled>PDF</button>
+                    </div>
+                </div>
+                <p id="reportStatus" class="workflow-context" role="status"></p>
+                <div id="annualReportContent"></div>
+            </section>
+
+            <section id="tab-alumni" class="hidden">
+                <div id="alumniRegister">
+                    <div class="header workflow-header">
+                        <div><h1>Alumni</h1><p class="workflow-context" id="alumniCount" role="status"></p></div>
+                        <button type="button" id="alumniDue" class="btn btn-outline" aria-pressed="false">Pending follow-ups</button>
+                    </div>
+                    <div class="card workflow-panel alumni-filters">
+                        <label class="filter-field">Search
+                            <input id="alumniSearch" class="form-input" type="search" placeholder="Name, roll no., email or organisation">
+                        </label>
+                        <label class="filter-field">Graduation year
+                            <select id="alumniCohort" class="filter-select"><option value="">All years</option></select>
+                        </label>
+                        <label class="filter-field">Follow-up
+                            <select id="alumniFollowFilter" class="filter-select">
+                                <option value="">All alumni</option><option value="due">Due now</option><option value="scheduled">Scheduled</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="alumniList" class="card records-panel report-records"></div>
+                </div>
+                <div id="alumniDetail" class="hidden">
+                    <div class="header workflow-header">
+                        <div><h1 id="alumniTitle" tabindex="-1">Alumni record</h1><p class="workflow-context" id="alumniContext"></p></div>
+                        <button type="button" id="alumniBack" class="btn btn-outline">Back to alumni</button>
+                    </div>
+                    <div id="alumniProfile"></div>
+                </div>
+            </section>
+
+            <div id="tab-calendar" class="hidden"><div id="calendarRoot"></div></div>
+            <div id="tab-backlog" class="hidden"><div id="backlogRoot"></div></div>
+
             <!-- ========== TAB: STUDENT RANKINGS ========== -->
             <div id="tab-rankings" class="hidden">
                 <div class="header">
                     <div>
-                        <h1>Student Ranking Board</h1>
-                        <p style="color:var(--text-muted);font-size:0.88rem;">Year-scoped composite score using Policy Ranking Weights + Assessment Scores.</p>
+                        <h1>Student rankings</h1>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Year-scoped composite score using Policy Ranking Weights + Assessment Scores.</p>
                     </div>
                     <div style="display:flex;gap:10px;flex-wrap:wrap;">
                         <select id="rankDeptFilter" class="filter-select" onchange="filterRankings()"><option value="">All Branches</option></select>
@@ -555,10 +931,10 @@
                 <div id="rankingPodium" style="margin-bottom:1.5rem;"></div>
                 <div class="card" style="padding:0;">
                     <div class="section-header-wrap" style="padding:1rem;">
-                        <h3>Complete Ranking List</h3>
+                        <h3>Ranked students</h3>
                         <input type="text" id="rankSearch" class="form-input toolbar-search" placeholder="Search student..." oninput="filterRankings()">
                     </div>
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Student rankings">
                         <table>
                             <thead>
                                 <tr><th>Rank</th><th>Student</th><th>Branch</th><th>CGPA</th><th>Skills</th><th>Mock %</th><th>Lang %</th><th>Apt %</th><th>Offers</th><th>Score</th></tr>
@@ -596,7 +972,7 @@
                             <label><input type="checkbox" id="polReqApt"> Require Aptitude Pass</label>
                             <label><input type="checkbox" id="polWaiveUnsched"> Waive Grooming Gate if No Session Held</label>
                         </div>
-                        <h4 style="margin:12px 0 8px;font-size:0.9rem;">Ranking Weights</h4>
+                        <h4 style="margin:12px 0 8px;font-size:var(--type-secondary);">Ranking Weights</h4>
                         <div class="form-grid-4">
                             <div class="form-group"><label class="form-label">CGPA Weight</label><input type="number" step="0.1" id="rwCgpa" class="form-input"></div>
                             <div class="form-group"><label class="form-label">Verified Skill Wt</label><input type="number" step="0.1" id="rwSkills" class="form-input"></div>
@@ -641,7 +1017,7 @@
                 <div class="header">
                     <div>
                         <h1>Assessments &amp; Rubrics</h1>
-                        <p style="color:var(--text-muted);font-size:0.88rem;">Record Mock Interviews, Post-Training Tests, Language &amp; Aptitude scores or import CSV.</p>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Record Mock Interviews, Post-Training Tests, Language &amp; Aptitude scores or import CSV.</p>
                     </div>
                     <button class="btn btn-outline" onclick="openAssessCsvModal()"><i class="fas fa-file-csv"></i> Import Scores CSV</button>
                 </div>
@@ -649,10 +1025,10 @@
                 <div class="form-grid" style="margin-bottom:1.5rem;">
                     <div class="card">
                         <h3 style="margin-bottom:10px;">Record Assessment Score</h3>
-                        <form id="recordAssessmentForm">
-                            <div class="form-group"><label class="form-label">Student *</label><select id="assStudentSelect" class="form-input" required></select></div>
+                        <form id="recordAssessmentForm" style="scroll-margin-top:5rem;">
+                            <div class="form-group"><label class="form-label" for="assStudentSelect">Student *</label><select id="assStudentSelect" class="form-input" required></select></div>
                             <div class="form-grid">
-                                <div class="form-group"><label class="form-label">Assessment Type *</label>
+                                <div class="form-group"><label class="form-label" for="assTypeSelect">Assessment Type *</label>
                                     <select id="assTypeSelect" class="form-input" onchange="renderAssessmentFormInputs()">
                                         <option value="Mock Interview">Mock Interview</option>
                                         <option value="Post-Training Interview Test">Post-Training Interview Test</option>
@@ -691,7 +1067,7 @@
                 </div>
 
                 <div class="card" style="padding:0;">
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Assessment records">
                         <table>
                             <thead><tr><th>Student</th><th>Type</th><th>Round</th><th>Score</th><th>%</th><th>Passed</th><th>Date</th></tr></thead>
                             <tbody id="adminAssessList"></tbody>
@@ -702,10 +1078,17 @@
 
             <!-- ========== TAB: TRAINING & NEEDS ========== -->
             <div id="tab-training" class="hidden">
-                <div class="header"><h1>Training Needs &amp; Remediation Sessions</h1></div>
+                <div class="header workflow-header">
+                    <div>
+                        <h1>Training &amp; Needs</h1>
+                        <p class="workflow-context">Already interviewed a student? Record their score directly.</p>
+                    </div>
+                    <button type="button" class="btn btn-primary" onclick="openMockInterviewForm()">Record Mock Interview</button>
+                </div>
                 <div class="form-grid" style="margin-bottom:1.5rem;">
                     <div class="card">
-                        <h3 style="margin-bottom:10px;">Schedule Training Session</h3>
+                        <h3>Schedule Training Session</h3>
+                        <p class="workflow-context" style="margin-bottom:1rem;">Create a session if you want to arrange practice or track attendance. A session is optional when recording a mock interview score.</p>
                         <form id="createTrainingForm">
                             <div class="form-group"><label class="form-label">Title *</label><input type="text" id="trTitle" class="form-input" placeholder="e.g. Interview & Grooming Bootcamp" required></div>
                             <div class="form-grid">
@@ -725,12 +1108,13 @@
                         </form>
                     </div>
                     <div class="card">
-                        <h3 style="margin-bottom:10px;">Auto-Identified Cohort Needs (<span id="needsCount">0</span>)</h3>
+                        <h3>Suggested training (<span id="needsCount">0</span>)</h3>
+                        <p class="workflow-context" style="margin-bottom:0.75rem;">These suggestions help you decide who may benefit from practice. To assign training, use Auto-Enroll Needs on a matching session or enroll students from the Student Directory.</p>
                         <div id="cohortNeedsList" style="max-height:290px;overflow-y:auto;"></div>
                     </div>
                 </div>
                 <div class="card" style="padding:0;">
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Training sessions">
                         <table>
                             <thead><tr><th>Title</th><th>Category</th><th>Schedule</th><th>Enrolled / Completed</th><th>Status</th><th>Actions</th></tr></thead>
                             <tbody id="adminSessionsList"></tbody>
@@ -757,7 +1141,7 @@
                     </form>
                 </div>
                 <div class="card" style="padding:0;">
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Industrial visits">
                         <table>
                             <thead><tr><th>Company</th><th>Visit Date</th><th>Venue</th><th>Seats</th><th>Status</th><th>Actions</th></tr></thead>
                             <tbody id="adminVisitsList"></tbody>
@@ -771,7 +1155,7 @@
                 <div class="header">
                     <div>
                         <h1>Companies Directory &amp; Communication Logs</h1>
-                        <p style="color:var(--text-muted);font-size:0.88rem;">Global company CRM with year-tagged chronological communication history.</p>
+                        <p style="color:var(--text-muted);font-size:var(--type-secondary);">Global company CRM with year-tagged chronological communication history.</p>
                     </div>
                     <button class="btn btn-outline" onclick="exportCommsCsv()"><i class="fas fa-file-csv"></i> Export Comms CSV</button>
                 </div>
@@ -804,7 +1188,7 @@
                     </div>
                 </div>
                 <div class="card" style="padding:0;">
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Company communications">
                         <table>
                             <thead><tr><th>Company</th><th>Industry / Location</th><th>HR Contact</th><th>Status</th><th>Drives / Logs</th><th>Action</th></tr></thead>
                             <tbody id="adminCompaniesList"></tbody>
@@ -819,7 +1203,7 @@
                 <div class="admin-stat-bar">
                     <div class="admin-stat"><div class="asi stat-icon-blue"><i class="fas fa-users"></i></div><div><p>Applications</p><h3 id="sTotal">—</h3></div></div>
                     <div class="admin-stat"><div class="asi stat-icon-ok"><i class="fas fa-check-circle"></i></div><div><p>Shortlisted</p><h3 id="sShortlisted">—</h3></div></div>
-                    <div class="admin-stat"><div class="asi stat-icon-warn"><i class="fas fa-trophy"></i></div><div><p>Offered</p><h3 id="sOffered">—</h3></div></div>
+                    <div class="admin-stat"><div class="asi stat-icon-warn"><i class="fas fa-file-contract"></i></div><div><p>Offered</p><h3 id="sOffered">—</h3></div></div>
                     <div class="admin-stat"><div class="asi" style="background:var(--danger-bg);color:var(--danger-text);"><i class="fas fa-times-circle"></i></div><div><p>Rejected</p><h3 id="sRejected">—</h3></div></div>
                 </div>
                 <div class="card" style="margin-bottom:1.5rem;">
@@ -828,7 +1212,7 @@
                 </div>
                 <div class="card" style="padding:0;">
                     <div style="padding:1rem;font-weight:700;">Recent Audit Logs (Marks Locks, Overrides, Policy &amp; Offer Changes)</div>
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Audit records">
                         <table>
                             <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Reason / Details</th></tr></thead>
                             <tbody id="auditLogsBody"></tbody>
@@ -846,7 +1230,14 @@
             <button onclick="closeStatusModal()" class="close-btn">&#x2715;</button>
             <h3 id="statusModalTitle" style="margin-bottom:8px;">Change Status</h3>
             <span id="statusModalBadge"></span>
-            <p style="color:var(--text-muted);font-size:0.85rem;margin:10px 0;">Provide feedback or reason (required when revoking/declining an offer).</p>
+            <label id="offerOutcomeGroup" class="filter-field hidden">What happened?
+                <select id="offerOutcome" class="filter-select">
+                    <option value="">Choose an outcome</option>
+                    <option value="Declined">Student declined</option>
+                    <option value="Revoked">Company revoked the offer</option>
+                </select>
+            </label>
+            <p style="color:var(--text-muted);font-size:var(--type-secondary);margin:10px 0;">Provide feedback or reason (required when revoking/declining an offer).</p>
             <textarea id="statusReasonText" rows="3" class="form-input" placeholder="Enter reason..."></textarea>
             <div style="display:flex;gap:10px;margin-top:12px;">
                 <button onclick="closeStatusModal()" class="btn btn-outline" style="flex:1;justify-content:center;">Cancel</button>
@@ -905,30 +1296,76 @@
         <div class="modal-content" style="max-width:560px;">
             <button onclick="document.getElementById('assessCsvModal').classList.add('hidden')" class="close-btn">&#x2715;</button>
             <h3 style="margin-bottom:8px;">Import Offline Assessment Scores (CSV)</h3>
-            <p style="font-size:0.83rem;color:var(--text-muted);margin-bottom:10px;">Headers: <code>email, assessment_type, round_label, score_obtained, max_score, conducted_on, remarks</code></p>
+            <p style="font-size:var(--type-secondary);color:var(--text-muted);margin-bottom:10px;">Headers: <code>email, assessment_type, round_label, score_obtained, max_score, conducted_on, remarks</code></p>
             <input type="file" id="assessCsvFile" accept=".csv" class="form-input" style="margin-bottom:12px;">
             <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="uploadAssessCsv()">Validate &amp; Import</button>
             <div id="assessCsvErrors" class="csv-err-list hidden"></div>
         </div>
     </div>
 
-    <script src="js/config.js"></script>
-    <script src="js/admin.js"></script>
+    <script src="js/config.js?v=phase7"></script>
+    <script src="js/admin.js?v=dashboard-1"></script>
+    <script src="js/placements.js?v=dashboard-1"></script>
+    <script src="js/reports.js?v=dashboard-1"></script>
+    <script src="js/alumni.js?v=dashboard-1"></script>
+    <script src="js/calendar.js?v=dashboard-1"></script>
+    <script src="js/workspace-dashboard.js?v=1"></script>
     <script>
+        const adminMenuButton = document.getElementById('adminMenuButton');
+        const adminSidebar = document.getElementById('adminSidebar');
+        const adminWorkspace = document.querySelector('.admin-workspace-shell');
+        const adminMobileHeader = adminMenuButton.closest('.mobile-topbar');
+        const adminMobile = matchMedia('(max-width: 1120px)');
+        adminSidebar.inert = adminMobile.matches;
+
         function toggleAdminSidebar() {
-            const s = document.getElementById('adminSidebar');
-            const o = document.getElementById('adminSidebarOverlay');
-            s.classList.toggle('open'); o.classList.toggle('open');
-            document.body.style.overflow = s.classList.contains('open') ? 'hidden' : '';
+            if (adminSidebar.classList.contains('open')) return closeAdminSidebar();
+            adminSidebar.inert = false;
+            adminSidebar.classList.add('open');
+            document.getElementById('adminSidebarOverlay').classList.add('open');
+            adminMenuButton.setAttribute('aria-expanded', 'true');
+            adminWorkspace.inert = adminMobileHeader.inert = true;
+            document.body.style.overflow = 'hidden';
+            adminSidebar.querySelector('.sidebar-close-btn').focus();
         }
-        function closeAdminSidebar() {
-            const s = document.getElementById('adminSidebar');
-            const o = document.getElementById('adminSidebarOverlay');
-            s.classList.remove('open'); o.classList.remove('open');
+        function closeAdminSidebar(restoreFocus = true) {
+            const wasOpen = adminSidebar.classList.contains('open');
+            adminSidebar.classList.remove('open');
+            document.getElementById('adminSidebarOverlay').classList.remove('open');
+            adminMenuButton.setAttribute('aria-expanded', 'false');
+            adminWorkspace.inert = adminMobileHeader.inert = false;
+            adminSidebar.inert = adminMobile.matches;
             document.body.style.overflow = '';
+            if (wasOpen && restoreFocus) adminMenuButton.focus();
         }
-        document.querySelectorAll('.nav-item').forEach(item => {
-            item.addEventListener('click', () => { if (window.innerWidth <= 1120) closeAdminSidebar(); });
+        adminMobile.addEventListener('change', () => closeAdminSidebar(false));
+        adminSidebar.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && adminSidebar.classList.contains('open')) closeAdminSidebar();
+            if (event.key !== 'Tab' || !adminSidebar.classList.contains('open')) return;
+            const controls = [...adminSidebar.querySelectorAll('button, summary')].filter(control => {
+                const collapsed = control.closest('details:not([open])');
+                return (!collapsed || control === collapsed.firstElementChild) && control.getClientRects().length;
+            });
+            const first = controls[0];
+            const last = controls.at(-1);
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+        adminSidebar.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                if (!adminMobile.matches || !item.classList.contains('active')) return;
+                closeAdminSidebar(false);
+                const heading = document.querySelector('main > :not(.hidden) h1');
+                if (heading) {
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                }
+            });
         });
     </script>
 </body>

@@ -3,7 +3,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from app.database import get_db, parse_skills
+from app.database import get_db, parse_skills, to_json, to_utc_naive
 from app.auth import get_current_user, require_student
 from app.services.eligibility_service import (
     get_active_academic_year,
@@ -133,8 +133,8 @@ def _has_active_application(cur, user_id: str, academic_year_id: str) -> bool:
     cur.execute("""
         SELECT EXISTS (
             SELECT 1
-            FROM public.applications a
-            JOIN public.internships i ON i.id = a.internship_id
+            FROM applications a
+            JOIN internships i ON i.id = a.internship_id
             WHERE a.user_id = %s
               AND i.academic_year_id = %s
               AND a.status IN ('Applied', 'Shortlisted', 'Offered')
@@ -163,7 +163,7 @@ def get_profile(current_user: dict = Depends(get_current_user)):
                 record, policy, assessment_summary, current_user.get("verified_skills")
             )
             has_active_apps = _has_active_application(cur, current_user["id"], active_year["id"])
-            cur.execute("SELECT id FROM public.student_resumes WHERE user_id = %s;", (current_user["id"],))
+            cur.execute("SELECT id FROM student_resumes WHERE user_id = %s;", (current_user["id"],))
             has_resume = bool(cur.fetchone())
 
     scorecard = _build_eligibility_scorecard(record, policy, assessment_summary, offers_count)
@@ -245,9 +245,9 @@ def update_my_profile(req: UpdateProfileRequest, current_user: dict = Depends(re
 
         if not record:
             cur.execute("""
-                INSERT INTO public.student_academic_records (user_id, academic_year_id, study_year)
-                VALUES (%s, %s, 4);
-            """, (current_user["id"], active_year["id"]))
+                INSERT INTO student_academic_records (id, user_id, academic_year_id, study_year)
+                VALUES (%s, %s, %s, 4);
+            """, (str(uuid.uuid4()), current_user["id"], active_year["id"]))
             record = get_student_academic_record(cur, current_user["id"], active_year["id"], lock_for_update=True)
 
         marks_locked = bool(record.get("marks_locked"))
@@ -311,7 +311,7 @@ def update_my_profile(req: UpdateProfileRequest, current_user: dict = Depends(re
                     b_uuid = str(uuid.UUID(req.branch_id))
                 except ValueError:
                     raise HTTPException(status_code=400, detail="Invalid branch_id.")
-                cur.execute("SELECT id FROM public.branches WHERE id = %s AND is_active = TRUE;", (b_uuid,))
+                cur.execute("SELECT id FROM branches WHERE id = %s AND is_active = TRUE;", (b_uuid,))
                 if not cur.fetchone():
                     raise HTTPException(status_code=400, detail="Selected branch does not exist or is inactive.")
                 branch_id = b_uuid
@@ -360,7 +360,7 @@ def update_my_profile(req: UpdateProfileRequest, current_user: dict = Depends(re
         exp_pkg = req.expected_package_lpa if req.expected_package_lpa is not None else record.get("expected_package_lpa")
 
         cur.execute("""
-            UPDATE public.student_academic_records
+            UPDATE student_academic_records
             SET branch_id = %s,
                 study_year = %s,
                 is_dse = %s,
@@ -386,22 +386,22 @@ def update_my_profile(req: UpdateProfileRequest, current_user: dict = Depends(re
         """, (
             branch_id, study_year, is_dse, batch_year, roll_number,
             tenth_pct, clean_twelfth, clean_diploma, aggregate_pct, cgpa, active_atkt,
-            ver_status, career_pref, is_emp, consent_signed, consent_at,
-            eng_grad, exp_companies, exp_locations, exp_pkg, record["id"]
+            ver_status, career_pref, is_emp, consent_signed, to_utc_naive(consent_at),
+            eng_grad, to_json(exp_companies), to_json(exp_locations), exp_pkg, record["id"]
         ))
 
         if req.full_name and req.full_name.strip():
-            cur.execute("UPDATE public.users SET full_name = %s WHERE id = %s;", (req.full_name.strip(), current_user["id"]))
+            cur.execute("UPDATE users SET full_name = %s WHERE id = %s;", (req.full_name.strip(), current_user["id"]))
 
         if not marks_locked:
             b_code = None
             if branch_id:
-                cur.execute("SELECT code FROM public.branches WHERE id = %s;", (branch_id,))
+                cur.execute("SELECT code FROM branches WHERE id = %s;", (branch_id,))
                 br = cur.fetchone()
                 if br:
                     b_code = br["code"]
             cur.execute("""
-                UPDATE public.users
+                UPDATE users
                 SET batch_year = COALESCE(%s, batch_year),
                     department = COALESCE(%s, department),
                     cgpa = %s

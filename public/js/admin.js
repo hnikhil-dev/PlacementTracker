@@ -63,9 +63,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('darkLabel').textContent = 'Light Mode';
     }
     checkMustChangePassword();
-    await Promise.all([loadAcademicYears(), loadBranches(), loadCompanies()]);
-    await loadWorkspaceContext();
     bindForms();
+    const years = loadAcademicYears().then(() => {
+        if (document.getElementById('anav-dashboard').classList.contains('active')) workspaceDashboard.load();
+    });
+    await Promise.all([years, loadBranches(), loadCompanies()]);
+    await loadWorkspaceContext();
+    if (document.getElementById('anav-students').classList.contains('active')) openStudentDirectory();
+    if (document.getElementById('anav-placements').classList.contains('active')) placementRegisterUI.load();
+    if (document.getElementById('anav-calendar').classList.contains('active')) calendarUI.load();
+    if (document.getElementById('anav-backlog').classList.contains('active')) calendarUI.loadBacklog();
 });
 
 // =========================================================
@@ -107,10 +114,10 @@ function renderYearFolders() {
         <div class="year-folder-card ${y.is_active ? 'active-year' : ''}">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                 <i class="fas fa-folder fa-2x" style="color:${y.is_active ? 'var(--primary)' : 'var(--accent)'};"></i>
-                ${y.is_active ? '<span class="tag">Active Year</span>' : `<button class="btn btn-outline" style="padding:3px 9px;font-size:0.74rem;" onclick="activateYear('${y.id}', event)">Set Active</button>`}
+                ${y.is_active ? '<span class="tag">Active Year</span>' : `<button class="btn btn-outline" style="padding:3px 9px;font-size:var(--type-secondary);" onclick="activateYear('${y.id}', event)">Set Active</button>`}
             </div>
             <h3 style="margin-bottom:6px;">AY ${escapeAdmin(y.label)}</h3>
-            <div style="font-size:0.82rem;color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:12px;">
+            <div style="font-size:var(--type-secondary);color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:12px;">
                 <span>Students: <b>${y.total_students}</b></span>
                 <span>Drives: <b>${y.drives_count}</b></span>
                 <span style="color:var(--ok-text);">Verified: <b>${y.verified_count}</b></span>
@@ -132,14 +139,27 @@ async function openAdminYearFolder(yearId) {
 }
 
 async function onGlobalYearChange() {
+    if (!placementRegisterUI.canLeave() || !higherStudiesUI.canLeave() || !alumniUI.canLeave()) {
+        document.getElementById('globalYearSelect').value = activeWorkspaceYearId;
+        return;
+    }
     activeWorkspaceYearId = document.getElementById('globalYearSelect').value;
+    const selectedYear = activeWorkspaceYearId;
+    const dashboardVisible = document.getElementById('anav-dashboard').classList.contains('active');
+    if (dashboardVisible) workspaceDashboard.load();
     updateActiveYearTag();
+    const directory = document.getElementById('tab-students');
+    directory.inert = true;
+    document.getElementById('studentBadge').textContent = '';
+    document.getElementById('totalBadge').textContent = '';
     await loadWorkspaceContext();
+    if (selectedYear !== activeWorkspaceYearId) return;
+    directory.inert = false;
     // Refresh whichever tab is visible
     const activeNav = document.querySelector('.nav-item.active');
     if (activeNav) {
         const id = activeNav.id.replace('anav-', '');
-        if (id && id !== 'years') switchTab(id);
+        if (id && id !== 'years' && !(dashboardVisible && id === 'dashboard')) switchTab(id);
     }
 }
 
@@ -172,16 +192,19 @@ function openPromoteModal() {
 }
 
 async function loadWorkspaceContext() {
-    if (!activeWorkspaceYearId) return;
+    const year = activeWorkspaceYearId;
+    if (!year) return;
     try {
         const [drivesRes, sessRes, visRes] = await Promise.all([
-            authenticatedFetch(`/internships?academic_year_id=${activeWorkspaceYearId}&include_inactive=true`),
-            authenticatedFetch(`/training/sessions?academic_year_id=${activeWorkspaceYearId}`),
-            authenticatedFetch(`/visits?academic_year_id=${activeWorkspaceYearId}`),
+            authenticatedFetch(`/internships?academic_year_id=${year}&include_inactive=true`),
+            authenticatedFetch(`/training/sessions?academic_year_id=${year}`),
+            authenticatedFetch(`/visits?academic_year_id=${year}`),
         ]);
-        drivesCache = await safeJson(drivesRes, []);
-        const sj = await safeJson(sessRes, {}); sessionsCache = Array.isArray(sj.data) ? sj.data : [];
-        const vj = await safeJson(visRes, {}); visitsCache = Array.isArray(vj.data) ? vj.data : [];
+        const [drives, sj, vj] = await Promise.all([safeJson(drivesRes, []), safeJson(sessRes, {}), safeJson(visRes, {})]);
+        if (year !== activeWorkspaceYearId) return;
+        drivesCache = Array.isArray(drives) ? drives : [];
+        sessionsCache = Array.isArray(sj.data) ? sj.data : [];
+        visitsCache = Array.isArray(vj.data) ? vj.data : [];
 
         // Populate Match-to-Drive preset & Bulk target dropdown
         const md = document.getElementById('fMatchDrive');
@@ -191,7 +214,7 @@ async function loadWorkspaceContext() {
         }
         const bulk = document.getElementById('bulkTargetSelect');
         if (bulk) {
-            bulk.innerHTML = '<option value="">-- Select Target for Bulk Action --</option>' +
+            bulk.innerHTML = '<option value="">Select drive, session or visit</option>' +
                 `<optgroup label="Drives">${drivesCache.map(d => `<option value="drive:${d.id}">${escapeAdmin(d.company_name)} – ${escapeAdmin(d.role_title)}</option>`).join('')}</optgroup>` +
                 `<optgroup label="Training Sessions">${sessionsCache.map(s => `<option value="training:${s.id}">${escapeAdmin(s.title)} (${escapeAdmin(s.category)})</option>`).join('')}</optgroup>` +
                 `<optgroup label="Industrial Visits">${visitsCache.map(v => `<option value="visit:${v.id}">${escapeAdmin(v.company_name)} (${new Date(v.visit_date).toLocaleDateString()})</option>`).join('')}</optgroup>`;
@@ -203,11 +226,18 @@ async function loadWorkspaceContext() {
 // TAB NAVIGATION
 // =========================================================
 const ADMIN_TAB_LABELS = {
+    'dashboard': 'Dashboard',
     'years': 'Academic Year Directory',
-    'students': 'Student Cohort & Filtration',
+    'students': 'Student directory',
     'post-job': 'Post Placement Drive',
     'apply-student': 'Nominate Student',
     'applicants': 'Student Applications',
+    'placements': 'Placements',
+    'higher-studies': 'Higher Studies',
+    'reports': 'Annual Reports',
+    'alumni': 'Alumni',
+    'calendar': 'Calendar',
+    'backlog': 'Activity Backlog',
     'rankings': 'Student Ranking Board',
     'policies': 'Policies, Branches & Staff',
     'assessments': 'Assessments & Rubrics',
@@ -217,25 +247,40 @@ const ADMIN_TAB_LABELS = {
     'stats': 'Analytics & Audit Trail',
 };
 
-function switchTab(tabName) {
-    const allTabs = ['years', 'students', 'post-job', 'apply-student', 'applicants', 'rankings', 'policies', 'assessments', 'training', 'visits', 'companies', 'stats'];
+function switchTab(tabName, target = null) {
+    if (!Object.hasOwn(ADMIN_TAB_LABELS, tabName) ||
+        !placementRegisterUI.canLeave() || !higherStudiesUI.canLeave() || !alumniUI.canLeave()) return false;
+    const allTabs = Object.keys(ADMIN_TAB_LABELS);
     allTabs.forEach(t => {
         document.getElementById(`tab-${t}`)?.classList.add('hidden');
-        document.getElementById(`anav-${t}`)?.classList.remove('active');
+        const nav = document.getElementById(`anav-${t}`);
+        nav.classList.toggle('active', t === tabName);
+        const button = nav.querySelector('button');
+        if (t === tabName) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
     });
     document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
-    document.getElementById(`anav-${tabName}`)?.classList.add('active');
+    const group = document.getElementById(`anav-${tabName}`).closest('details');
+    if (group) group.open = true;
     const crumb = document.getElementById('adminHeaderCrumb');
     if (crumb) crumb.textContent = ADMIN_TAB_LABELS[tabName] || 'Admin Console';
+    document.body.classList.toggle('alumni-admin-view', tabName === 'alumni');
     window.scrollTo({ top: 0, behavior: 'auto' });
 
+    if (tabName === 'dashboard') return workspaceDashboard.load();
     if (tabName === 'years') loadAcademicYears();
-    if (tabName === 'students') runStudentFilter();
+    if (tabName === 'students') openStudentDirectory(target);
     if (tabName === 'apply-student') loadApplyDropdowns();
     if (tabName === 'applicants') loadAllApplications();
+    if (tabName === 'placements') return placementRegisterUI.load(target);
+    if (tabName === 'higher-studies') return higherStudiesUI.load();
+    if (tabName === 'reports') return annualReportsUI.load(target);
+    if (tabName === 'alumni') return alumniUI.loadRegister(target);
+    if (tabName === 'calendar') return calendarUI.open(target);
+    if (tabName === 'backlog') return calendarUI.openBacklog(target);
     if (tabName === 'rankings') loadRankings();
     if (tabName === 'policies') loadPoliciesAndBranches();
-    if (tabName === 'assessments') loadAssessmentsTab();
+    if (tabName === 'assessments') return loadAssessmentsTab();
     if (tabName === 'training') loadTrainingTab();
     if (tabName === 'visits') loadVisitsTab();
     if (tabName === 'companies') loadCompanies();
@@ -284,11 +329,11 @@ async function loadCompanies() {
             tbody.innerHTML = companiesCache.length ? companiesCache.map(c => `
                 <tr>
                     <td><strong>${escapeAdmin(c.name)}</strong></td>
-                    <td>${escapeAdmin(c.industry || '—')}<br><span style="font-size:0.78rem;color:var(--text-muted);">${escapeAdmin(c.location || '')}</span></td>
-                    <td style="font-size:0.82rem;">${escapeAdmin(c.hr_name || '—')}<br>${escapeAdmin(c.hr_email || '')}</td>
+                    <td>${escapeAdmin(c.industry || '—')}<br><span style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(c.location || '')}</span></td>
+                    <td style="font-size:var(--type-secondary);">${escapeAdmin(c.hr_name || '—')}<br>${escapeAdmin(c.hr_email || '')}</td>
                     <td><span class="tag">${escapeAdmin(c.relationship_status)}</span></td>
                     <td>${c.drives_count} drives • ${c.comms_count} logs</td>
-                    <td><button class="btn btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="viewCompanyComms('${c.id}', '${escapeAdmin(c.name)}')">View Logs</button></td>
+                    <td><button class="btn btn-outline" style="padding:4px 10px;font-size:var(--type-secondary);" onclick="viewCompanyComms('${c.id}', '${escapeAdmin(c.name)}')">View Logs</button></td>
                 </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No companies yet.</td></tr>';
         }
     } catch (_) {}
@@ -307,13 +352,194 @@ function onPostJobCompanySelect() {
 // =========================================================
 // STUDENTS & MULTI-CRITERIA FILTRATION
 // =========================================================
+let directoryYear;
+let directoryRequest;
+let appliedFilters;
+let strengthRows = [];
+let strengthRequest;
+const strengthColumns = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Total'];
+
+function studentCount(n) {
+    return `${n.toLocaleString('en-IN')} student${n === 1 ? '' : 's'}`;
+}
+
+function setStrengthTotal(n) {
+    const year = academicYearsCache.find(y => y.id === directoryYear);
+    document.getElementById('strengthTotal').textContent =
+        `${year ? 'AY ' + year.label + ' · ' : ''}${studentCount(n)} across all branches`;
+    document.getElementById('studentBadge').textContent = n;
+}
+
+function openStudentDirectory(target) {
+    if (directoryYear !== activeWorkspaceYearId) {
+        directoryYear = activeWorkspaceYearId;
+        directoryForm.reset();
+        document.getElementById('strengthTotal').textContent = '';
+        document.getElementById('studentBadge').textContent = '';
+    }
+    if (target?.reset) {
+        directoryForm.reset();
+        document.getElementById('fStudyYear').value = target.studyYear || '';
+    }
+    runStudentFilter();
+    if (!document.getElementById('strengthPanel').classList.contains('hidden')) loadStudentStrength();
+}
+
+function toggleStudentStrength() {
+    const closed = document.getElementById('strengthPanel').classList.toggle('hidden');
+    const button = document.getElementById('strengthToggle');
+    button.setAttribute('aria-expanded', String(!closed));
+    button.textContent = closed ? 'View strength by branch' : 'Hide branch summary';
+    if (closed) strengthRequest?.abort();
+    else loadStudentStrength();
+}
+
+async function loadStudentStrength() {
+    const content = document.getElementById('strengthContent');
+    const download = document.getElementById('exportStrength');
+    download.disabled = true;
+    content.innerHTML = '<p class="workflow-state" role="status">Loading branch counts…</p>';
+    strengthRequest?.abort();
+    strengthRequest = new AbortController();
+    const { signal } = strengthRequest;
+    const year = activeWorkspaceYearId;
+    try {
+        // The unpaged directory covers the academic year, independent of list filters.
+        const res = await authenticatedFetch('/admin/students' + (year ? '?academic_year_id=' + encodeURIComponent(year) : ''), { signal });
+        const { data } = await safeJson(res);
+        if (signal.aborted || year !== activeWorkspaceYearId) return;
+        if (!res.ok || !Array.isArray(data)) throw new Error();
+        const row = (id, name) => ({ id, name, counts: [0, 0, 0, 0, 0] });
+        const branches = new Map(branchesCache.map(b => [b.id, row(b.id, b.name || b.code)]));
+        const totals = row('', 'All branches');
+        const select = document.getElementById('fBranch');
+        for (const student of data) {
+            const id = student.branch_id || 'unassigned';
+            if (!branches.has(id)) {
+                const name = student.branch_name || student.branch_code || 'Unassigned';
+                branches.set(id, row(id, name));
+                if (![...select.options].some(option => option.value === id)) select.add(new Option(name, id));
+            }
+            for (const item of [branches.get(id), totals]) {
+                item.counts[student.study_year - 1]++;
+                item.counts[4]++;
+            }
+        }
+        strengthRows = [...branches.values(), totals];
+        setStrengthTotal(data.length);
+        const renderRow = ({ id, name, counts }) => `
+            <tr><th scope="row">${escapeAdmin(name)}</th>${counts.map((n, index) => `
+                <td><span class="directory-mobile-label">${strengthColumns[index]}</span>
+                    ${n ? `<button type="button" class="directory-details-link" data-branch="${escapeAdmin(id)}"
+                        data-year="${index === 4 ? '' : index + 1}"
+                        aria-label="${escapeAdmin(name)}, ${strengthColumns[index]}, ${studentCount(n)}">${n}</button>` : '0'}
+                </td>`).join('')}</tr>`;
+        content.innerHTML = `
+            <table class="strength-table" aria-label="Students by branch and study year">
+                <thead><tr><th scope="col">Branch</th>${strengthColumns.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>
+                <tbody>${[...branches.values()].map(renderRow).join('')}</tbody>
+                <tfoot>${renderRow(totals)}</tfoot>
+            </table>
+            <p class="record-meta">Includes students with disabled sign-in. Graduates are excluded.</p>`;
+        download.disabled = false;
+    } catch {
+        if (!signal.aborted && year === activeWorkspaceYearId) {
+            content.innerHTML = '<p class="workflow-state" role="alert">Could not load branch counts. <button type="button" class="btn btn-outline" onclick="loadStudentStrength()">Try again</button></p>';
+        }
+    }
+}
+
+document.getElementById('strengthContent').addEventListener('click', event => {
+    const button = event.target.closest('button[data-branch]');
+    if (!button) return;
+    directoryForm.reset();
+    document.getElementById('fBranch').value = button.dataset.branch;
+    document.getElementById('fStudyYear').value = button.dataset.year;
+    toggleStudentStrength();
+    runStudentFilter(1, 'apply');
+});
+
+const directoryForm = document.getElementById('studentFilters');
+directoryForm.addEventListener('input', () => {
+    document.getElementById('rangeError').classList.add('hidden');
+    document.getElementById('filterChanges').classList.remove('hidden');
+    document.getElementById('exportStudents').disabled = true;
+});
+
+function focusStudentResults() {
+    const results = document.getElementById('directoryResults');
+    results.focus({ preventScroll: true });
+    results.scrollIntoView({ block: 'start' });
+}
+
+function validateStudentRanges() {
+    const error = document.getElementById('rangeError');
+    error.classList.add('hidden');
+    for (const [key, label] of [['Agg', 'aggregate percentage'], ['Cgpa', 'CGPA']]) {
+        const min = document.getElementById('fMin' + key);
+        const max = document.getElementById('fMax' + key);
+        const invalid = [min, max].find(input => !input.validity.valid);
+        if (invalid || min.valueAsNumber > max.valueAsNumber) {
+            error.textContent = invalid
+                ? `Enter a value between 0 and ${min.max} for ${label}. Use up to two decimal places.`
+                : `The minimum ${label} cannot be higher than the maximum.`;
+            error.classList.remove('hidden');
+            (invalid || max).focus();
+            return false;
+        }
+    }
+    return true;
+}
+
+async function fetchStudentPage(params, page, size, signal) {
+    const query = new URLSearchParams(params);
+    query.set('page', page);
+    query.set('page_size', size);
+    const res = await authenticatedFetch(`/admin/students/filter?${query}`, { signal });
+    const json = await safeJson(res);
+    if (!res.ok || !Array.isArray(json.data)) throw new Error('Could not load students.');
+    return json;
+}
+
+async function readDirectory(filters, page, signal) {
+    const params = new URLSearchParams(filters);
+    const unassigned = params.get('branch_ids') === 'unassigned';
+    if (!unassigned && !params.has('max_aggregate') && !params.has('max_cgpa')) {
+        return fetchStudentPage(params, page, adminPageSize, signal);
+    }
+
+    // The existing API only has minimums. A zero lower bound excludes SQL NULL
+    // before missing CGPAs are serialised as 0. Apply the upper bounds before paging.
+    if (unassigned) params.delete('branch_ids');
+    const limits = [];
+    for (const [key, field] of [['aggregate', 'aggregate_pct'], ['cgpa', 'cgpa']]) {
+        if (!params.has('max_' + key)) continue;
+        limits.push([field, Number(params.get('max_' + key))]);
+        params.delete('max_' + key);
+        if (!params.has('min_' + key)) params.set('min_' + key, '0');
+    }
+    const matches = [];
+    let pages = 1;
+    for (let i = 1; i <= pages; i++) {
+        const result = await fetchStudentPage(params, i, 500, signal);
+        pages = result.total_pages;
+        matches.push(...result.data.filter(student =>
+            (!unassigned || !student.branch_id) &&
+            limits.every(([field, max]) => student[field] != null && student[field] <= max)
+        ));
+    }
+    return { matches, total: matches.length, total_pages: Math.max(1, Math.ceil(matches.length / adminPageSize)) };
+}
+
+
 function _buildStudentFilterParams() {
     const params = new URLSearchParams();
     if (activeWorkspaceYearId) params.append('academic_year_id', activeWorkspaceYearId);
     const map = [
         ['q', 'fSearch'], ['branch_ids', 'fBranch'], ['study_years', 'fStudyYear'],
         ['dse_mode', 'fDse'], ['min_tenth', 'fMin10'], ['min_twelfth_or_diploma', 'fMin12'],
-        ['min_aggregate', 'fMinAgg'], ['min_cgpa', 'fMinCgpa'], ['atkt_filter', 'fAtkt'],
+        ['min_aggregate', 'fMinAgg'], ['min_cgpa', 'fMinCgpa'],
+        ['max_aggregate', 'fMaxAgg'], ['max_cgpa', 'fMaxCgpa'], ['atkt_filter', 'fAtkt'],
         ['verification_status', 'fVerif'], ['career_preference', 'fCareer'],
         ['consent_filter', 'fConsent'], ['english_gradation', 'fEnglish'],
         ['assessment_status', 'fAssess'], ['offer_count_filter', 'fOffers'],
@@ -329,11 +555,13 @@ function _buildStudentFilterParams() {
 
 function toggleStudentAdvFilters() {
     const drawer = document.getElementById('stuAdvFilters');
-    if (drawer) drawer.classList.toggle('hidden');
+    if (!drawer) return;
+    const isClosed = drawer.classList.toggle('hidden');
+    document.getElementById('btnToggleAdvFilters')?.setAttribute('aria-expanded', !isClosed);
 }
 
 function updateAdvFilterBadge() {
-    const advIds = ['fDse', 'fMin10', 'fMin12', 'fMinAgg', 'fMinCgpa', 'fAtkt',
+    const advIds = ['fDse', 'fMin10', 'fMin12', 'fAtkt',
         'fCareer', 'fConsent', 'fEnglish', 'fAssess', 'fOffers', 'fMatchDrive',
         'fSkills', 'fLocation', 'fMaxPkg'];
     const cnt = advIds.filter(id => (document.getElementById(id)?.value || '').trim() !== '').length;
@@ -345,87 +573,167 @@ function updateAdvFilterBadge() {
 }
 
 function resetStudentFilters() {
-    ['fSearch', 'fBranch', 'fStudyYear', 'fDse', 'fMin10', 'fMin12', 'fMinAgg', 'fMinCgpa',
-     'fAtkt', 'fVerif', 'fCareer', 'fConsent', 'fEnglish', 'fAssess', 'fOffers', 'fMatchDrive',
-     'fSkills', 'fLocation', 'fMaxPkg'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    updateAdvFilterBadge();
+    directoryForm.reset();
     runStudentFilter();
 }
 
-async function runStudentFilter(page = 1) {
-    studentPage = page;
+function directoryValue(value, suffix = '') {
+    return value == null || value === '' ? '—' : escapeAdmin(value) + suffix;
+}
+
+function openStudentScores(studentId) {
+    const student = allStudentsCache.find(entry => String(entry.id) === String(studentId));
+    if (!student) return;
+
+    const summary = student.assessment_summary || {};
+    const interview = (summary.mock_count > 0 || summary.mock_pct != null || summary.post_training_pct != null)
+        ? summary.best_interview_pct : null;
+    const aptitude = summary.aptitude_count > 0 ? summary.aptitude_avg : null;
+    const renderScores = items => items.map(([label, value]) =>
+        `<div><dt>${label}</dt><dd class="tabular-nums">${value}</dd></div>`
+    ).join('');
+
+    document.getElementById('genericModalTitle').textContent = `Marks and assessments · ${student.full_name}`;
+    document.getElementById('genericModalBody').innerHTML = `
+        <div class="directory-score-groups">
+            <section>
+                <h4>Academic marks</h4>
+                <dl>${renderScores([
+                    ['10th standard', directoryValue(student.tenth_pct, '%')],
+                    [student.is_dse ? 'Diploma' : '12th standard', directoryValue(student.is_dse ? student.diploma_pct : student.twelfth_pct, '%')],
+                    ['Aggregate', directoryValue(student.aggregate_pct, '%')],
+                    ['CGPA', directoryValue(student.cgpa)],
+                ])}</dl>
+                ${Number(student.cgpa) === 0 && student.cgpa != null ? '<p class="record-meta">A CGPA of 0 can also mean it has not been recorded.</p>' : ''}
+            </section>
+            <section>
+                <h4>Assessment scores</h4>
+                <dl>${renderScores([
+                    ['Best interview', directoryValue(interview, '%')],
+                    ['Language', directoryValue(summary.language_pct, '%')],
+                    ['Aptitude average', directoryValue(aptitude, '%')],
+                ])}</dl>
+                <p class="record-meta">A dash means no score is recorded.</p>
+            </section>
+        </div>`;
+    const modal = document.getElementById('genericAdminModal');
+    modal.classList.remove('hidden');
+    modal.querySelector('.close-btn').focus();
+}
+
+async function runStudentFilter(page = 1, action = 'refresh') {
+    if (!validateStudentRanges()) return;
+    document.getElementById('filterChanges').classList.add('hidden');
     updateAdvFilterBadge();
     const tbody = document.getElementById('studentList');
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
+    const summary = document.getElementById('studentSubtitle');
+    const pBar = document.getElementById('studentPaginationBar');
+    summary.textContent = 'Loading students…';
+    pBar.replaceChildren();
+    tbody.innerHTML = '<tr><td colspan="10" class="workflow-state"><p>Loading students…</p></td></tr>';
     selectedStudentIds.clear();
+    document.getElementById('selectAllStudents').checked = false;
+    document.getElementById('selectAllStudents').disabled = true;
     updateSelectedCount();
 
+    const params = _buildStudentFilterParams();
+    const sameFilters = appliedFilters?.params === params.toString();
+    if (!sameFilters) page = 1;
+    const branchName = document.getElementById('fBranch').selectedOptions[0]?.textContent;
+    document.getElementById('resultContext').textContent = [
+        params.has('branch_ids') && branchName,
+        params.has('study_years') && 'Year ' + params.get('study_years')
+    ].filter(Boolean).join(' · ');
+    const exportButton = document.getElementById('exportStudents');
+    exportButton.disabled = true;
+    directoryRequest?.abort();
+    directoryRequest = new AbortController();
+    const { signal } = directoryRequest;
+    const year = activeWorkspaceYearId;
     try {
-        const params = _buildStudentFilterParams();
-        params.append('page', String(studentPage));
-        params.append('page_size', String(adminPageSize));
-        const res = await authenticatedFetch(`/admin/students/filter?${params.toString()}`);
-        const json = await safeJson(res);
-        allStudentsCache = Array.isArray(json.data) ? json.data : [];
-        const total = json.total ?? allStudentsCache.length;
+        const json = action === 'page' && sameFilters && appliedFilters.matches
+            ? appliedFilters
+            : await readDirectory(params, page, signal);
+        if (signal.aborted || year !== activeWorkspaceYearId) return;
         const totalPages = json.total_pages ?? 1;
+        studentPage = Math.min(page, totalPages);
+        const offset = (studentPage - 1) * adminPageSize;
+        allStudentsCache = json.matches ? json.matches.slice(offset, offset + adminPageSize) : json.data;
+        const total = json.total ?? allStudentsCache.length;
+        appliedFilters = { params: params.toString(), matches: json.matches, total, total_pages: totalPages };
+        document.getElementById('selectAllStudents').disabled = !allStudentsCache.length;
+        exportButton.disabled = !total || !document.getElementById('filterChanges').classList.contains('hidden');
+        const filtered = params.size > Number(params.has('academic_year_id'));
+        if (!filtered) setStrengthTotal(total);
+        summary.textContent = filtered ? `${studentCount(total)} found` : 'All students';
 
-        document.getElementById('studentBadge').textContent = total;
-        document.getElementById('studentSubtitle').textContent = `${total} student(s) matched — showing ${allStudentsCache.length} on page ${studentPage} of ${totalPages}`;
-        const pBar = document.getElementById('studentPaginationBar');
-        if (pBar) {
+        if (totalPages > 1) {
             pBar.innerHTML = `
-                <span>Page <b>${studentPage}</b> of <b>${totalPages}</b> (${total} students)</span>
-                <div style="display:flex;gap:8px;">
-                    <button class="btn btn-outline" style="padding:4px 10px;" ${studentPage <= 1 ? 'disabled' : ''} onclick="runStudentFilter(${studentPage - 1})">Prev</button>
-                    <button class="btn btn-outline" style="padding:4px 10px;" ${studentPage >= totalPages ? 'disabled' : ''} onclick="runStudentFilter(${studentPage + 1})">Next</button>
+                <span>Page ${studentPage} of ${totalPages}</span>
+                <div class="workflow-actions">
+                    <button class="btn btn-outline" ${studentPage <= 1 ? 'disabled' : ''} onclick="runStudentFilter(${studentPage - 1}, 'page')">Previous</button>
+                    <button class="btn btn-outline" ${studentPage >= totalPages ? 'disabled' : ''} onclick="runStudentFilter(${studentPage + 1}, 'page')">Next</button>
                 </div>`;
         }
 
         if (!allStudentsCache.length) {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:3rem;color:var(--text-muted);">No students match these criteria.</td></tr>';
+            const message = filtered ? 'No students match these filters.' : 'No students in this academic year.';
+            tbody.innerHTML = `<tr><td colspan="10" class="workflow-state"><p>${message}</p></td></tr>`;
             return;
         }
 
         tbody.innerHTML = allStudentsCache.map(s => {
-            const asum = s.assessment_summary || {};
-            const secMark = s.is_dse ? `${s.diploma_pct ?? '—'}% (D)` : `${s.twelfth_pct ?? '—'}%`;
-            const vBadge = s.verification_status === 'Verified' ? 'badge-shortlisted' : s.verification_status === 'Rejected' ? 'badge-rejected' : 'badge-offered';
+            const vBadge = s.verification_status === 'Verified' ? 'status-positive' : s.verification_status === 'Rejected' ? 'status-negative' : 'status-pending';
             const isActive = s.is_active !== false;
             return `
-            <tr style="${isActive ? '' : 'opacity:0.55;'}">
-                <td><input type="checkbox" class="stu-check" value="${s.id}" onchange="toggleStudentCheck('${s.id}', this.checked)"></td>
+            <tr>
+                <td class="row-select"><input type="checkbox" class="stu-check" aria-label="Select ${escapeAdmin(s.full_name)}" value="${s.id}" onchange="toggleStudentCheck('${s.id}', this.checked)"></td>
                 <td>
-                    <strong>${escapeAdmin(s.full_name)}</strong> ${isActive ? '' : '<span class="offer-tag badge-rejected">Disabled</span>'}
-                    <div style="font-size:0.76rem;color:var(--text-muted);">${escapeAdmin(s.email)} ${s.roll_number ? '• ' + escapeAdmin(s.roll_number) : ''}</div>
+                    <strong>${escapeAdmin(s.full_name)}</strong> ${isActive ? '' : '<span class="record-status status-neutral">Disabled</span>'}
+                    <div class="record-meta">${escapeAdmin(s.email)}</div>
+                    ${s.roll_number ? `<div class="record-meta">Roll no. ${escapeAdmin(s.roll_number)}</div>` : ''}
                 </td>
-                <td>${escapeAdmin(s.branch_code || '—')} • Yr ${s.study_year || '—'} ${s.is_dse ? '<span class="tag">DSE</span>' : ''}</td>
-                <td style="font-size:0.8rem;">10th: ${s.tenth_pct ?? '—'} | 12/D: ${secMark}<br>Agg: <b>${s.aggregate_pct ?? '—'}%</b> | CGPA: <b>${s.cgpa ?? 0}</b></td>
-                <td>${s.active_atkt_count ?? '—'}</td>
-                <td><span class="offer-tag ${vBadge}">${escapeAdmin(s.verification_status)}</span></td>
-                <td style="font-size:0.8rem;">${escapeAdmin(s.career_preference)}<br>${s.consent_signed ? '<span style="color:var(--ok-text);">Consent ✓</span>' : '<span style="color:var(--danger-text);">No Consent</span>'}</td>
-                <td style="font-size:0.78rem;">Int: ${asum.best_interview_pct ?? 0}%<br>Lang: ${asum.language_pct ?? '—'}% | Apt: ${asum.aptitude_avg ?? 0}%</td>
-                <td><b>${s.offers_count || 0}</b></td>
-                <td style="white-space:nowrap;">
-                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="viewStudentResume('${s.id}')" title="View Built Resume"><i class="fas fa-file-alt"></i></button>
-                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="openAdminTrackModal('${s.record_id}', '${escapeAdmin(s.full_name)}', '${escapeAdmin(s.career_preference)}')" title="Change Career Track"><i class="fas fa-exchange-alt"></i></button>
-                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;" onclick="adminResetStudentPw('${s.id}', '${escapeAdmin(s.email)}')" title="Reset Password"><i class="fas fa-key"></i></button>
-                    <button class="btn btn-outline" style="padding:4px 7px;font-size:0.74rem;color:${isActive ? 'var(--danger-text)' : 'var(--ok-text)'};" onclick="toggleUserActiveStatus('${s.id}', ${!isActive})" title="${isActive ? 'Deactivate Account' : 'Activate Account'}"><i class="fas ${isActive ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
+                <td data-label="Branch / year">
+                    <span>${escapeAdmin(s.branch_code || '—')}</span>
+                    <div class="record-meta">${s.study_year ? `Year ${escapeAdmin(s.study_year)}` : '—'}${s.is_dse ? ' · DSE' : ''}</div>
+                </td>
+                <td data-label="Aggregate" class="directory-number tabular-nums">${directoryValue(s.aggregate_pct, '%')}</td>
+                <td data-label="CGPA" class="directory-number tabular-nums">${directoryValue(s.cgpa)}</td>
+                <td data-label="ATKT" class="directory-number tabular-nums">${directoryValue(s.active_atkt_count)}</td>
+                <td data-label="Verification"><span class="record-status ${vBadge}">${escapeAdmin(s.verification_status)}</span></td>
+                <td data-label="Career track">
+                    <span>${escapeAdmin(s.career_preference || '—')}</span>
+                    <div class="record-meta">${s.consent_signed ? 'Consent signed' : 'No consent'}</div>
+                </td>
+                <td data-label="Offers" class="directory-number tabular-nums">${directoryValue(s.offers_count)}</td>
+                <td>
+                    <button type="button" class="directory-details-link" onclick="openStudentScores('${s.id}')" aria-label="Marks and assessments for ${escapeAdmin(s.full_name)}">Scores</button>
+                    <details class="student-row-actions">
+                        <summary aria-label="Actions for ${escapeAdmin(s.full_name)}">Actions</summary>
+                        <div class="record-actions">
+                            <button class="btn btn-outline" onclick="viewStudentResume('${s.id}')" title="View resume" aria-label="View resume">Resume</button>
+                            <button class="btn btn-outline" onclick="openAdminTrackModal('${s.record_id}', '${escapeAdmin(s.full_name)}', '${escapeAdmin(s.career_preference)}')" title="Change career track" aria-label="Change career track">Career track</button>
+                            <button class="btn btn-outline" onclick="adminResetStudentPw('${s.id}', '${escapeAdmin(s.email)}')" title="Reset password" aria-label="Reset password">Reset password</button>
+                            <button class="btn btn-outline" style="color:${isActive ? 'var(--danger-text)' : 'var(--ok-text)'};" onclick="toggleUserActiveStatus('${s.id}', ${!isActive})" title="${isActive ? 'Deactivate Account' : 'Activate Account'}">${isActive ? 'Deactivate' : 'Activate'}</button>
+                        </div>
+                    </details>
                 </td>
             </tr>`;
         }).join('');
     } catch (_) {
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--danger-text);">Failed to filter students.</td></tr>';
+        if (signal.aborted || year !== activeWorkspaceYearId) return;
+        appliedFilters = null;
+        summary.textContent = 'Students unavailable';
+        tbody.innerHTML = '<tr><td colspan="10" class="workflow-state workflow-state-error" role="alert"><p>Could not load students. Select Apply filters to try again.</p></td></tr>';
+    } finally {
+        if (action !== 'refresh' && !signal.aborted && year === activeWorkspaceYearId) focusStudentResults();
     }
 }
 
 function openAdminTrackModal(recordId, fullName, currentTrack) {
     document.getElementById('genericModalTitle').textContent = `Update Career Track – ${fullName}`;
     document.getElementById('genericModalBody').innerHTML = `
-        <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:12px;">
+        <p style="font-size:var(--type-secondary);color:var(--text-muted);margin-bottom:12px;">
             Admin/Exam track override. Switching to <b>Already Employed</b> automatically withdraws pending Applied drives.
         </p>
         <div class="form-group">
@@ -507,18 +815,64 @@ function toggleStudentCheck(id, checked) {
 
 function updateSelectedCount() {
     const el = document.getElementById('selectedCountLabel');
-    if (el) el.textContent = `${selectedStudentIds.size} selected`;
+    if (el) el.textContent = selectedStudentIds.size ? `${selectedStudentIds.size} selected` : 'Select students to use bulk actions';
     const bar = document.getElementById('adminBulkActionBar');
-    if (bar) bar.classList.toggle('has-selection', selectedStudentIds.size > 0);
+    if (bar) {
+        const hasSelection = selectedStudentIds.size > 0;
+        bar.classList.toggle('has-selection', hasSelection);
+        bar.querySelector('fieldset').disabled = !hasSelection;
+    }
+}
+
+function saveDirectoryCsv(filename, rows) {
+    const cell = value => {
+        let text = String(value ?? '');
+        if (typeof value === 'string' && /^\s*[=+\-@]/.test(text)) text = "'" + text;
+        return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const csv = rows.map(row => row.map(cell).join(',')).join('\r\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function exportStrengthCsv() {
+    if (directoryYear !== activeWorkspaceYearId) return;
+    const year = academicYearsCache.find(y => y.id === directoryYear);
+    saveDirectoryCsv(`student_strength_${year?.label || 'current'}.csv`, [
+        ['Branch', ...strengthColumns],
+        ...strengthRows.map(row => [row.name, ...row.counts])
+    ]);
 }
 
 async function exportFilteredStudentsCsv() {
+    if (!appliedFilters || directoryYear !== activeWorkspaceYearId) return;
+    const { params, matches } = appliedFilters;
     try {
-        const params = _buildStudentFilterParams();
-        await downloadAuthenticatedFile(`/admin/students/export?${params.toString()}`, 'filtered_students.csv');
-        toast('CSV exported!', 'success');
+        if (matches) {
+            // Keep the same columns as /admin/students/export for locally narrowed lists.
+            saveDirectoryCsv('filtered_students.csv', [
+                ['Name', 'Email', 'Roll No', 'Branch', 'Study Year', 'DSE', 'Batch Year',
+                 '10th %', '12th %', 'Diploma %', 'Aggregate %', 'CGPA', 'Active ATKTs',
+                 'Exam Status', 'Career Track', 'Consent Signed', 'English Gradation',
+                 'Mock Interview %', 'Language %', 'Aptitude Avg %', 'Offers', 'Verified Skills'],
+                ...matches.map(s => [
+                    s.full_name, s.email, s.roll_number, s.branch_code, s.study_year, s.is_dse ? 'Yes' : 'No',
+                    s.batch_year, s.tenth_pct, s.twelfth_pct, s.diploma_pct, s.aggregate_pct, s.cgpa, s.active_atkt_count,
+                    s.verification_status, s.career_preference, s.consent_signed ? 'Yes' : 'No', s.english_gradation,
+                    s.assessment_summary?.best_interview_pct, s.assessment_summary?.language_pct,
+                    s.assessment_summary?.aptitude_avg, s.offers_count, (s.verified_skills || []).join(', ')
+                ])
+            ]);
+        } else {
+            await downloadAuthenticatedFile(`/admin/students/export?${params}`, 'filtered_students.csv');
+        }
+        toast('Student list downloaded.', 'success');
     } catch (e) { toast(e.message || 'CSV export failed.', 'error'); }
 }
+
 
 async function bulkAction(expectedKind) {
     const ids = [...selectedStudentIds];
@@ -620,7 +974,7 @@ async function loadAllApplications(page = 1) {
         }
         renderAppsTable(allAppsCache);
     } catch (_) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#ef4444;">Failed to load applications.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--danger-text);">Failed to load applications.</td></tr>';
     }
 }
 
@@ -644,33 +998,36 @@ function renderAppsTable(apps) {
         let btns = '';
         if (app.status === 'Applied') {
             btns = `
-                <button class="action-btn" style="background:#22c55e;color:#fff;" title="Shortlist" onclick="openStatusModal('${app.id}', 'Shortlisted')"><i class="fas fa-check"></i></button>
-                <button class="action-btn" style="background:#f97316;color:#fff;" title="Offer" onclick="openStatusModal('${app.id}', 'Offered')"><i class="fas fa-trophy"></i></button>
-                <button class="action-btn" style="background:#ef4444;color:#fff;" title="Reject" onclick="openStatusModal('${app.id}', 'Rejected')"><i class="fas fa-times"></i></button>`;
+                <button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Shortlisted')">Shortlist</button>
+                <button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Offered')">Offer</button>
+                <button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Rejected')">Reject</button>`;
         } else if (app.status === 'Shortlisted') {
             btns = `
-                <button class="action-btn" style="background:#f97316;color:#fff;" title="Offer" onclick="openStatusModal('${app.id}', 'Offered')"><i class="fas fa-trophy"></i></button>
-                <button class="action-btn" style="background:#ef4444;color:#fff;" title="Reject" onclick="openStatusModal('${app.id}', 'Rejected')"><i class="fas fa-times"></i></button>`;
+                <button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Offered')">Offer</button>
+                <button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Rejected')">Reject</button>`;
         } else if (app.status === 'Offered') {
-            btns = `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.74rem;color:var(--danger-text);" onclick="openStatusModal('${app.id}', 'Offer Declined / Revoked')">Decline / Revoke</button>`;
+            btns = `<button class="btn btn-outline" onclick="switchTab('placements', '${app.id}')">${app.placement_complete ? 'Offer details' : 'Add offer details'}</button>`;
+            if (app.placement_status !== 'Joined') {
+                btns += `<button class="btn btn-outline" onclick="openStatusModal('${app.id}', 'Offer Declined / Revoked')">Decline / Revoke</button>`;
+            }
         } else {
-            btns = '<span style="color:var(--text-muted);font-size:0.78rem;">Final</span>';
+            btns = '<span style="color:var(--text-muted);font-size:var(--type-secondary);">Final</span>';
         }
         return `
         <tr>
             <td>${i + 1}</td>
-            <td><strong>${escapeAdmin(app.student_name)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(app.student_email)}</div></td>
-            <td style="font-size:0.8rem;">${escapeAdmin(app.branch_code || '—')} • Yr ${app.study_year || '—'}<br>Agg: ${app.aggregate_pct ?? '—'}%</td>
+            <td><strong>${escapeAdmin(app.student_name)}</strong><div style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(app.student_email)}</div></td>
+            <td style="font-size:var(--type-secondary);">${escapeAdmin(app.branch_code || '—')} • Yr ${app.study_year || '—'}<br>Agg: ${app.aggregate_pct ?? '—'}%</td>
             <td>${escapeAdmin(app.company_name)}</td>
             <td>${escapeAdmin(app.role_title)}</td>
-            <td style="font-size:0.8rem;">${app.applied_at ? new Date(app.applied_at).toLocaleDateString('en-IN') : '—'}</td>
+            <td style="font-size:var(--type-secondary);">${app.applied_at ? new Date(app.applied_at).toLocaleDateString('en-IN') : '—'}</td>
             <td>
-                <span class="offer-tag ${cls}">${escapeAdmin(app.status)}</span>
-                ${app.is_admin_override ? `<div style="font-size:0.72rem;color:#d97706;">Override: ${escapeAdmin(app.override_reason)}</div>` : ''}
-                ${app.admin_reason ? `<div style="font-size:0.72rem;color:var(--text-muted);">${escapeAdmin(app.admin_reason)}</div>` : ''}
+                <span class="offer-tag ${cls}">${escapeAdmin(app.placement_status || app.status)}</span>
+                ${app.is_admin_override ? `<div style="font-size:var(--type-caption);color:var(--warn-text);">Override: ${escapeAdmin(app.override_reason)}</div>` : ''}
+                ${app.admin_reason ? `<div style="font-size:var(--type-caption);color:var(--text-muted);">${escapeAdmin(app.admin_reason)}</div>` : ''}
             </td>
-            <td style="white-space:nowrap;">
-                <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;margin-right:4px;" onclick="viewStudentResume('${app.user_id}', '${app.id}')">Resume</button>
+            <td class="applicant-actions">
+                <button class="btn btn-outline" style="padding:4px 8px;font-size:var(--type-secondary);margin-right:4px;" onclick="viewStudentResume('${app.user_id}', '${app.id}')">Resume</button>
                 ${btns}
             </td>
         </tr>`;
@@ -683,6 +1040,8 @@ let _pendingStatusValue = null;
 function openStatusModal(appId, newStatus) {
     _pendingStatusId = appId;
     _pendingStatusValue = newStatus;
+    document.getElementById('offerOutcomeGroup').classList.toggle('hidden', newStatus !== 'Offer Declined / Revoked');
+    document.getElementById('offerOutcome').value = '';
     document.getElementById('statusModalTitle').textContent = `Change Status to "${newStatus}"`;
     document.getElementById('statusModalBadge').innerHTML = `<span class="tag">${escapeAdmin(newStatus)}</span>`;
     document.getElementById('statusReasonText').value = '';
@@ -698,16 +1057,26 @@ function closeStatusModal() {
 async function confirmStatusUpdate() {
     if (!_pendingStatusId || !_pendingStatusValue) return;
     const reason = document.getElementById('statusReasonText').value.trim();
+    const outcome = document.getElementById('offerOutcome').value || null;
+    if (_pendingStatusValue === 'Offer Declined / Revoked' && (!outcome || !reason)) {
+        toast('Choose an outcome and enter the reason.', 'error');
+        return;
+    }
+    const pendingId = _pendingStatusId;
+    const pendingStatus = _pendingStatusValue;
+    const year = activeWorkspaceYearId;
     try {
         const res = await authenticatedFetch(`/applications/${_pendingStatusId}/status`, {
             method: 'PUT',
-            body: JSON.stringify({ status: _pendingStatusValue, reason })
+            body: JSON.stringify({ status: pendingStatus, reason, outcome })
         });
         const json = await safeJson(res);
         if (res.ok) {
-            toast(`Status updated to "${_pendingStatusValue}"`, 'success');
+            if (pendingId !== _pendingStatusId || year !== activeWorkspaceYearId) return;
+            toast(`Status updated to "${outcome || pendingStatus}"`, 'success');
             closeStatusModal();
-            loadAllApplications();
+            if (pendingStatus === 'Offered') switchTab('placements', pendingId);
+            else loadAllApplications(appPage);
         } else {
             toast(getErrorMessage(json, 'Status update failed.'), 'error');
         }
@@ -761,7 +1130,7 @@ async function loadRankings(page = 1) {
         document.getElementById('rankBatchFilter').innerHTML = '<option value="">All Batches</option>' + batches.map(b => `<option value="${b}">${escapeAdmin(b)}</option>`).join('');
         renderRankings(allRankingsCache);
     } catch (_) {
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#ef4444;">Failed to load rankings.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--danger-text);">Failed to load rankings.</td></tr>';
     }
 }
 
@@ -784,20 +1153,19 @@ function renderRankings(students) {
         tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:2rem;">No students ranked yet.</td></tr>';
         return;
     }
-    const medals = ['🥇', '🥈', '🥉'];
     podium.innerHTML = `<div class="podium-grid">${students.slice(0, 3).map((s, i) => `
         <div class="podium-card" style="background:var(--white);">
-            <div style="font-size:2rem;">${medals[i]}</div>
+            <p class="record-meta">Rank ${i + 1}</p>
             <h4>${escapeAdmin(s.full_name)}</h4>
-            <p style="font-size:0.8rem;color:var(--text-muted);">${escapeAdmin(s.department || '—')} ${s.batch_year ? '• ' + s.batch_year : ''}</p>
-            <div style="font-size:1.7rem;font-weight:800;color:var(--primary);margin:6px 0;">${Number(s.ranking_score).toFixed(1)} pts</div>
-            <div style="font-size:0.78rem;color:var(--text-muted);">CGPA ${s.cgpa} • Mock ${s.best_interview_pct}% • Apt ${s.aptitude_avg_pct}% • Offers ${s.offers_count}</div>
+            <p style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(s.department || '—')} ${s.batch_year ? '• ' + s.batch_year : ''}</p>
+            <div style="font-size:1.35rem;font-weight:700;color:var(--dark);margin:6px 0;">${Number(s.ranking_score).toFixed(1)} pts</div>
+            <div style="font-size:var(--type-secondary);color:var(--text-muted);">CGPA ${s.cgpa} • Mock ${s.best_interview_pct}% • Apt ${s.aptitude_avg_pct}% • Offers ${s.offers_count}</div>
         </div>`).join('')}</div>`;
 
     tbody.innerHTML = students.map((s, i) => `
         <tr>
             <td><b>#${i + 1}</b></td>
-            <td><strong>${escapeAdmin(s.full_name)}</strong> ${s.college_verified ? '<i class="fas fa-check-circle" style="color:#2563eb;" title="Exam Verified"></i>' : ''}<div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(s.email)}</div></td>
+            <td><strong>${escapeAdmin(s.full_name)}</strong> ${s.college_verified ? '<i class="fas fa-check-circle" style="color:var(--info-text);" title="Exam Verified"></i>' : ''}<div style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(s.email)}</div></td>
             <td>${escapeAdmin(s.department || '—')}</td>
             <td>${s.cgpa}</td>
             <td>${s.verified_skills_count}</td>
@@ -805,7 +1173,7 @@ function renderRankings(students) {
             <td>${s.latest_lang_pct}%</td>
             <td>${s.aptitude_avg_pct}%</td>
             <td>${s.offers_count}</td>
-            <td><span class="tag">${Number(s.ranking_score).toFixed(1)}</span></td>
+            <td>${Number(s.ranking_score).toFixed(1)}</td>
         </tr>`).join('');
 }
 
@@ -842,6 +1210,14 @@ async function loadPoliciesAndBranches() {
         document.getElementById('rwShort').value = w.shortlisted ?? 10;
         document.getElementById('rwApps').value = w.applications ?? 2;
     } catch (_) {}
+}
+
+async function openMockInterviewForm() {
+    document.getElementById('assTypeSelect').value = 'Mock Interview';
+    await switchTab('assessments');
+    if (document.getElementById('tab-assessments').classList.contains('hidden')) return;
+    document.getElementById('recordAssessmentForm').scrollIntoView({ block: 'start' });
+    document.getElementById('assStudentSelect').focus({ preventScroll: true });
 }
 
 async function loadAssessmentsTab() {
@@ -974,22 +1350,22 @@ async function loadTrainingTab() {
         const needs = Array.isArray(nJ.data) ? nJ.data : [];
         document.getElementById('needsCount').textContent = needs.length;
         document.getElementById('cohortNeedsList').innerHTML = needs.length ? needs.map(st => `
-            <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:0.82rem;">
+            <div style="border-bottom:1px solid var(--border);padding:8px 0;font-size:var(--type-secondary);">
                 <strong>${escapeAdmin(st.full_name)}</strong> (${escapeAdmin(st.branch_code)})<br>
                 ${st.needs.map(n => `<span class="offer-tag badge-rejected" style="margin:2px 4px 0 0;">${escapeAdmin(n.category)}: ${escapeAdmin(n.reason)}</span>`).join('')}
-            </div>`).join('') : '<p style="color:var(--text-muted);font-size:0.86rem;">No students currently flagged for remediation.</p>';
+            </div>`).join('') : '<p style="color:var(--text-muted);font-size:var(--type-secondary);">No students currently flagged for remediation.</p>';
 
         sessionsCache = Array.isArray(sJ.data) ? sJ.data : [];
         document.getElementById('adminSessionsList').innerHTML = sessionsCache.length ? sessionsCache.map(s => `
             <tr>
-                <td><strong>${escapeAdmin(s.title)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${escapeAdmin(s.trainer_name || '')}</div></td>
+                <td><strong>${escapeAdmin(s.title)}</strong><div style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(s.trainer_name || '')}</div></td>
                 <td><span class="tag">${escapeAdmin(s.category)}</span></td>
-                <td style="font-size:0.8rem;">${s.schedule_datetime ? new Date(s.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br>${escapeAdmin(s.venue || '')}</td>
+                <td style="font-size:var(--type-secondary);">${s.schedule_datetime ? new Date(s.schedule_datetime).toLocaleString('en-IN') : 'TBA'}<br>${escapeAdmin(s.venue || '')}</td>
                 <td>${s.enrolled_count} enrolled • ${s.completed_count} completed</td>
                 <td>${escapeAdmin(s.status)}</td>
                 <td style="white-space:nowrap;">
-                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="autoEnrollSession('${s.id}')">Auto-Enroll Needs</button>
-                    <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="manageSessionEnrollments('${s.id}', '${escapeAdmin(s.title)}')">Attendance</button>
+                    <button class="btn btn-outline" style="padding:4px 8px;font-size:var(--type-secondary);" onclick="autoEnrollSession('${s.id}')">Auto-Enroll Needs</button>
+                    <button class="btn btn-outline" style="padding:4px 8px;font-size:var(--type-secondary);" onclick="manageSessionEnrollments('${s.id}', '${escapeAdmin(s.title)}')">Attendance</button>
                 </td>
             </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No training sessions yet.</td></tr>';
     } catch (_) {}
@@ -1016,7 +1392,7 @@ async function manageSessionEnrollments(sessionId, title) {
         document.getElementById('genericModalBody').innerHTML = rows.length ? `<div class="table-responsive table-responsive-compact"><table>
             <thead><tr><th>Student</th><th>Source</th><th>Status</th><th>Mark</th></tr></thead>
             <tbody>${rows.map(r => `<tr>
-                <td><b>${escapeAdmin(r.full_name)}</b><div style="font-size:0.75rem;">${escapeAdmin(r.trigger_reason)}</div></td>
+                <td><b>${escapeAdmin(r.full_name)}</b><div style="font-size:var(--type-secondary);">${escapeAdmin(r.trigger_reason)}</div></td>
                 <td>${escapeAdmin(r.assignment_source)}</td>
                 <td>${escapeAdmin(r.attendance_status)}</td>
                 <td>
@@ -1046,12 +1422,12 @@ async function loadVisitsTab() {
         visitsCache = Array.isArray(json.data) ? json.data : [];
         document.getElementById('adminVisitsList').innerHTML = visitsCache.length ? visitsCache.map(v => `
             <tr>
-                <td><strong>${escapeAdmin(v.company_name)}</strong><div style="font-size:0.76rem;color:var(--text-muted);">${escapeAdmin(v.industry_domain || '')}</div></td>
+                <td><strong>${escapeAdmin(v.company_name)}</strong><div style="font-size:var(--type-secondary);color:var(--text-muted);">${escapeAdmin(v.industry_domain || '')}</div></td>
                 <td>${new Date(v.visit_date).toLocaleString('en-IN')}</td>
                 <td>${escapeAdmin(v.venue)}</td>
                 <td>${v.registered_count}${v.max_capacity ? ' / ' + v.max_capacity : ''}</td>
                 <td><span class="tag">${escapeAdmin(v.status)}</span></td>
-                <td><button class="btn btn-outline" style="padding:4px 10px;font-size:0.76rem;" onclick="manageVisitAttendance('${v.id}', '${escapeAdmin(v.company_name)}')">Registrations &amp; Attendance</button></td>
+                <td><button class="btn btn-outline" style="padding:4px 10px;font-size:var(--type-secondary);" onclick="manageVisitAttendance('${v.id}', '${escapeAdmin(v.company_name)}')">Registrations &amp; Attendance</button></td>
             </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:2rem;">No industrial visits scheduled.</td></tr>';
     } catch (_) {}
 }
@@ -1095,17 +1471,17 @@ async function viewCompanyComms(companyId, companyName, allYears = false) {
         document.getElementById('genericModalTitle').textContent = `Communication Logs – ${companyName}`;
         document.getElementById('genericModalBody').innerHTML = `
             <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
-                <label style="font-size:0.86rem;"><input type="checkbox" ${allYears ? 'checked' : ''} onchange="viewCompanyComms('${companyId}', '${escapeAdmin(companyName)}', this.checked)"> Show All Years History</label>
-                <span style="font-size:0.82rem;color:var(--text-muted);">${logs.length} log(s)</span>
+                <label style="font-size:var(--type-secondary);"><input type="checkbox" ${allYears ? 'checked' : ''} onchange="viewCompanyComms('${companyId}', '${escapeAdmin(companyName)}', this.checked)"> Show All Years History</label>
+                <span style="font-size:var(--type-secondary);color:var(--text-muted);">${logs.length} log(s)</span>
             </div>
             ${logs.length ? logs.map(l => `
                 <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
-                    <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--text-muted);">
+                    <div style="display:flex;justify-content:space-between;font-size:var(--type-secondary);color:var(--text-muted);">
                         <span><b>${escapeAdmin(l.channel)}</b> • AY ${escapeAdmin(l.academic_year_label)}</span>
                         <span>${new Date(l.contacted_at).toLocaleString('en-IN')}</span>
                     </div>
                     <div style="font-weight:700;margin:4px 0;">${escapeAdmin(l.subject)}</div>
-                    <p style="font-size:0.84rem;">${escapeAdmin(l.summary)}</p>
+                    <p style="font-size:var(--type-secondary);">${escapeAdmin(l.summary)}</p>
                 </div>`).join('') : '<p style="color:var(--text-muted);">No communications logged for this filter.</p>'}`;
         document.getElementById('genericAdminModal').classList.remove('hidden');
     } catch (_) { toast('Failed to load communication logs.', 'error'); }
@@ -1142,18 +1518,18 @@ async function loadAdminStats() {
             const pct = total ? Math.round((cnt / total) * 100) : 0;
             return `<div style="flex:1;min-width:140px;border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
                 <div style="font-size:1.5rem;font-weight:800;">${cnt}</div>
-                <div style="font-size:0.76rem;color:var(--text-muted);">${s} (${pct}%)</div>
+                <div style="font-size:var(--type-secondary);color:var(--text-muted);">${s} (${pct}%)</div>
             </div>`;
         }).join('');
 
         const logs = Array.isArray(logsJ.data) ? logsJ.data : [];
         document.getElementById('auditLogsBody').innerHTML = logs.length ? logs.map(l => `
             <tr>
-                <td style="font-size:0.76rem;">${l.created_at ? new Date(l.created_at).toLocaleString('en-IN') : '—'}</td>
+                <td style="font-size:var(--type-secondary);">${l.created_at ? new Date(l.created_at).toLocaleString('en-IN') : '—'}</td>
                 <td>${escapeAdmin(l.actor_name)}</td>
                 <td><span class="tag">${escapeAdmin(l.action)}</span></td>
                 <td>${escapeAdmin(l.entity_type)}</td>
-                <td style="font-size:0.78rem;">${escapeAdmin(l.reason || JSON.stringify(l.new_values || {}))}</td>
+                <td style="font-size:var(--type-secondary);">${escapeAdmin(l.reason || JSON.stringify(l.new_values || {}))}</td>
             </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;padding:2rem;">No audit logs yet.</td></tr>';
     } catch (_) {}
 }

@@ -56,13 +56,13 @@ def _fetch_user_by_id(user_id: str, expected_tv: int | None = None) -> dict | No
             SELECT id, full_name, email, role, resume_link,
                    skills, verified_skills, batch_year, department, cgpa,
                    college_verified, is_active, token_version, must_change_password, created_at
-            FROM public.users
+            FROM users
             WHERE id = %s;
         """, (user_id,))
         user = cur.fetchone()
     if not user:
         return None
-    if user.get("is_active") is False:
+    if user.get("is_active") in (False, 0):
         return None
     if expected_tv is not None and int(user.get("token_version") or 1) != int(expected_tv):
         return None

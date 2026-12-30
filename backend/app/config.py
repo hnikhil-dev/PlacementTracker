@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import urlparse, unquote
 from dotenv import load_dotenv
 
 # Search for .env in current, root, and parent directories
@@ -22,38 +22,36 @@ for env_path in env_candidates:
 if not env_loaded:
     print("INFO: No .env file found, using system environment variables.")
 
-# Database Configuration
+# Local MySQL Database Configuration
 RAW_DB_URL = os.getenv("DATABASE_URL", "").strip().strip('"').strip("'")
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "postgres")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASS = os.getenv("DB_PASS", "")
-DB_SSLMODE = os.getenv("DB_SSLMODE", "")
+DB_HOST = os.getenv("DB_HOST", "localhost").strip()
+DB_PORT = int(os.getenv("DB_PORT", "3306").strip() or "3306")
+DB_NAME = os.getenv("DB_NAME", "placement_tracker").strip()
+DB_USER = os.getenv("DB_USER", "placement_user").strip()
+DB_PASS = os.getenv("DB_PASS", "").strip()
+DB_CHARSET = os.getenv("DB_CHARSET", "utf8mb4").strip()
 
-if RAW_DB_URL and (RAW_DB_URL.startswith("postgresql://") or RAW_DB_URL.startswith("postgres://")):
+if RAW_DB_URL and (RAW_DB_URL.startswith("mysql://") or RAW_DB_URL.startswith("mysql+pymysql://")):
     try:
         parsed = urlparse(RAW_DB_URL)
         if parsed.hostname:
             DB_HOST = parsed.hostname
         if parsed.port:
-            DB_PORT = str(parsed.port)
+            DB_PORT = int(parsed.port)
         if parsed.path and len(parsed.path) > 1:
             DB_NAME = parsed.path.lstrip("/")
         if parsed.username:
             DB_USER = unquote(parsed.username)
         if parsed.password is not None:
             DB_PASS = unquote(parsed.password)
-        qs = parse_qs(parsed.query)
-        if "sslmode" in qs and qs["sslmode"]:
-            DB_SSLMODE = qs["sslmode"][0]
     except Exception as e:
-        print(f"WARNING: Failed to parse DATABASE_URL: {e}")
+        print(f"WARNING: Failed to parse MySQL DATABASE_URL: {e}")
 
-# Supabase Credentials
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().strip('"').strip("'")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip().strip('"').strip("'")
-SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "resumes").strip().strip('"').strip("'")
+# Local Disk Storage for Uploaded PDFs (zero cloud dependency)
+_raw_storage = os.getenv("LOCAL_STORAGE_DIR", "").strip().strip('"').strip("'")
+LOCAL_STORAGE_DIR = Path(_raw_storage) if _raw_storage else (base_dir / "uploads" / "resumes")
+if not LOCAL_STORAGE_DIR.is_absolute():
+    LOCAL_STORAGE_DIR = (base_dir / LOCAL_STORAGE_DIR).resolve()
 
 # Security / JWT
 DEFAULT_JWT_FALLBACK = "super_secret_random_string_min_32_characters_long_for_security"
@@ -70,11 +68,11 @@ ALLOWED_EMAIL_DOMAINS = [
 DISABLE_DEFAULT_USER_SEED = os.getenv("DISABLE_DEFAULT_USER_SEED", "false").strip().lower() in ("1", "true", "yes")
 STRICT_SECURITY = os.getenv("STRICT_SECURITY", "false").strip().lower() in ("1", "true", "yes")
 
-# Gemini AI API
+# Gemini AI API (Optional — 17-subject offline question bank works with zero cloud API keys)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'")
 
-# Email Settings
-EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+# Email Settings (Optional local/institutional SMTP)
+EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USER = os.getenv("EMAIL_USER", "").strip()
 EMAIL_PASS = os.getenv("EMAIL_PASS", "").strip()

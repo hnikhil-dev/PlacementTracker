@@ -4,7 +4,7 @@ import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from app.database import get_db
+from app.database import get_db, parse_iso_dt_utc_naive
 from app.auth import require_admin
 from app.services.eligibility_service import resolve_academic_year
 
@@ -49,10 +49,10 @@ def list_companies():
     with get_db() as cur:
         cur.execute("""
             SELECT c.*,
-                   (SELECT COUNT(*) FROM public.internships i WHERE i.company_id = c.id) AS drives_count,
-                   (SELECT COUNT(*) FROM public.company_communications cc WHERE cc.company_id = c.id) AS comms_count,
-                   (SELECT MAX(cc.contacted_at) FROM public.company_communications cc WHERE cc.company_id = c.id) AS last_contacted_at
-            FROM public.companies c
+                   (SELECT COUNT(*) FROM internships i WHERE i.company_id = c.id) AS drives_count,
+                   (SELECT COUNT(*) FROM company_communications cc WHERE cc.company_id = c.id) AS comms_count,
+                   (SELECT MAX(cc.contacted_at) FROM company_communications cc WHERE cc.company_id = c.id) AS last_contacted_at
+            FROM companies c
             ORDER BY c.name ASC;
         """)
         rows = cur.fetchall()
@@ -90,17 +90,16 @@ def create_company(req: CompanyRequest):
 
     new_id = str(uuid.uuid4())
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.companies WHERE lower(name) = lower(%s);", (name_clean,))
+        cur.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(%s);", (name_clean,))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="Company with this name already exists.")
 
         cur.execute("""
-            INSERT INTO public.companies (
+            INSERT INTO companies (
                 id, name, industry, website, location,
                 hr_name, hr_email, hr_phone, relationship_status, notes
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id, name;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
         """, (
             new_id, name_clean, (req.industry or "").strip() or None,
             (req.website or "").strip() or None, (req.location or "").strip() or None,
@@ -108,7 +107,7 @@ def create_company(req: CompanyRequest):
             (req.hr_phone or "").strip() or None, req.relationship_status,
             (req.notes or "").strip() or None,
         ))
-        saved = cur.fetchone()
+        saved = {"id": new_id, "name": name_clean}
 
     return {"status": "success", "data": {"id": str(saved["id"]), "name": saved["name"]}}
 
@@ -123,13 +122,15 @@ def update_company(company_id: str, req: CompanyRequest):
         raise HTTPException(status_code=400, detail="Invalid company_id.")
 
     with get_db() as cur:
+        cur.execute("SELECT id FROM companies WHERE id = %s;", (c_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Company not found.")
         cur.execute("""
-            UPDATE public.companies
+            UPDATE companies
             SET name = %s, industry = %s, website = %s, location = %s,
                 hr_name = %s, hr_email = %s, hr_phone = %s,
                 relationship_status = %s, notes = %s
-            WHERE id = %s
-            RETURNING id, name;
+            WHERE id = %s;
         """, (
             req.name.strip(), (req.industry or "").strip() or None,
             (req.website or "").strip() or None, (req.location or "").strip() or None,
@@ -137,9 +138,9 @@ def update_company(company_id: str, req: CompanyRequest):
             (req.hr_phone or "").strip() or None, req.relationship_status,
             (req.notes or "").strip() or None, c_id,
         ))
-        updated = cur.fetchone()
-    if not updated:
-        raise HTTPException(status_code=404, detail="Company not found.")
+        cur.execute("UPDATE industrial_visits SET company_name = %s WHERE company_id = %s;", (req.name.strip(), c_id))
+        cur.execute("UPDATE internships SET company_name = %s WHERE company_id = %s;", (req.name.strip(), c_id))
+        updated = {"id": c_id, "name": req.name.strip()}
 
     return {"status": "success", "data": {"id": str(updated["id"]), "name": updated["name"]}}
 
@@ -167,10 +168,10 @@ def list_company_communications(
             SELECT cc.*, ay.label AS academic_year_label,
                    u.full_name AS logged_by_name,
                    i.role_title AS internship_role
-            FROM public.company_communications cc
-            JOIN public.academic_years ay ON ay.id = cc.academic_year_id
-            LEFT JOIN public.users u ON u.id = cc.logged_by
-            LEFT JOIN public.internships i ON i.id = cc.internship_id
+            FROM company_communications cc
+            JOIN academic_years ay ON ay.id = cc.academic_year_id
+            LEFT JOIN users u ON u.id = cc.logged_by
+            LEFT JOIN internships i ON i.id = cc.internship_id
             WHERE {' AND '.join(where)}
             ORDER BY cc.contacted_at DESC;
         """, tuple(params))
@@ -215,22 +216,21 @@ def log_company_communication(
         raise HTTPException(status_code=400, detail="Invalid company_id.")
 
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.companies WHERE id = %s;", (c_id,))
+        cur.execute("SELECT id FROM companies WHERE id = %s;", (c_id,))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Company not found.")
 
         year = resolve_academic_year(cur, req.academic_year_id)
         new_id = str(uuid.uuid4())
         cur.execute("""
-            INSERT INTO public.company_communications (
+            INSERT INTO company_communications (
                 id, company_id, academic_year_id, internship_id, contacted_at,
                 channel, contact_person, subject, summary, outcome,
                 next_followup_date, attachment_url, logged_by
             )
-            VALUES (%s, %s, %s, %s, COALESCE(%s::timestamptz, NOW()), %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id;
+            VALUES (%s, %s, %s, %s, COALESCE(%s, NOW()), %s, %s, %s, %s, %s, %s, %s, %s);
         """, (
-            new_id, c_id, year["id"], req.internship_id or None, req.contacted_at or None,
+            new_id, c_id, year["id"], req.internship_id or None, parse_iso_dt_utc_naive(req.contacted_at),
             req.channel, (req.contact_person or "").strip() or None,
             req.subject.strip(), req.summary.strip(),
             (req.outcome or "").strip() or None, req.next_followup_date or None,
@@ -261,10 +261,10 @@ def export_communications_csv(
             SELECT c.name AS company_name, ay.label AS year_label, cc.contacted_at,
                    cc.channel, cc.contact_person, cc.subject, cc.summary,
                    cc.outcome, cc.next_followup_date, u.full_name AS logged_by_name
-            FROM public.company_communications cc
-            JOIN public.companies c ON c.id = cc.company_id
-            JOIN public.academic_years ay ON ay.id = cc.academic_year_id
-            LEFT JOIN public.users u ON u.id = cc.logged_by
+            FROM company_communications cc
+            JOIN companies c ON c.id = cc.company_id
+            JOIN academic_years ay ON ay.id = cc.academic_year_id
+            LEFT JOIN users u ON u.id = cc.logged_by
             WHERE {' AND '.join(where)}
             ORDER BY cc.contacted_at DESC;
         """, tuple(params))

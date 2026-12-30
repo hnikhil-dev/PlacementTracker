@@ -6,7 +6,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from app.database import get_db, parse_skills
+from app.database import get_db, parse_skills, parse_json_col, to_json, to_utc_naive, in_placeholders
 from app.auth import hash_password, require_admin
 from app.routers.applications import build_resume_snapshot
 from app.services.eligibility_service import (
@@ -110,7 +110,7 @@ def _query_filtered_students(
             d_uuid = str(uuid.UUID(match_drive_id))
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid match_drive_id.")
-        cur.execute("SELECT * FROM public.internships WHERE id = %s;", (d_uuid,))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (d_uuid,))
         drive_row = cur.fetchone()
         if not drive_row:
             raise HTTPException(status_code=404, detail="Drive not found for Match to Drive preset.")
@@ -119,11 +119,11 @@ def _query_filtered_students(
     params: list = [year_id]
 
     if branch_ids:
-        where.append("sar.branch_id = ANY(%s::uuid[])")
-        params.append(branch_ids)
+        where.append(f"sar.branch_id IN ({in_placeholders(branch_ids)})")
+        params.extend(branch_ids)
     if study_years:
-        where.append("sar.study_year = ANY(%s)")
-        params.append(study_years)
+        where.append(f"sar.study_year IN ({in_placeholders(study_years)})")
+        params.extend(study_years)
     if dse_mode == "regular":
         where.append("sar.is_dse = FALSE")
     elif dse_mode == "dse":
@@ -165,7 +165,7 @@ def _query_filtered_students(
         params.append(max_expected_package)
     if q and q.strip():
         like = f"%{q.strip()}%"
-        where.append("(u.full_name ILIKE %s OR u.email ILIKE %s OR COALESCE(sar.roll_number, '') ILIKE %s)")
+        where.append("(LOWER(u.full_name) LIKE LOWER(%s) OR LOWER(u.email) LIKE LOWER(%s) OR LOWER(COALESCE(sar.roll_number, '')) LIKE LOWER(%s))")
         params.extend([like, like, like])
 
     cur.execute(f"""
@@ -174,8 +174,8 @@ def _query_filtered_students(
                 a.user_id,
                 COUNT(CASE WHEN a.status = 'Offered' THEN 1 END) AS offers_count,
                 COUNT(a.id) AS total_applications
-            FROM public.applications a
-            JOIN public.internships i ON i.id = a.internship_id
+            FROM applications a
+            JOIN internships i ON i.id = a.internship_id
             WHERE i.academic_year_id = %s
             GROUP BY a.user_id
         )
@@ -184,11 +184,15 @@ def _query_filtered_students(
             u.full_name, u.email, u.skills, u.verified_skills, u.college_verified,
             COALESCE(u.is_active, TRUE) AS user_is_active, u.created_at AS user_created_at,
             b.code AS branch_code, b.name AS branch_name,
-            COALESCE(aa.offers_count, 0) AS offers_count,
+            COALESCE(aa.offers_count, 0) + (
+                SELECT COUNT(*) FROM placement_records p
+                WHERE p.academic_year_id=sar.academic_year_id AND p.user_id=u.id
+                  AND p.application_id IS NULL AND p.status IN ('Offered','Accepted','Joined')
+            ) AS offers_count,
             COALESCE(aa.total_applications, 0) AS total_applications
-        FROM public.student_academic_records sar
-        JOIN public.users u ON u.id = sar.user_id
-        LEFT JOIN public.branches b ON b.id = sar.branch_id
+        FROM student_academic_records sar
+        JOIN users u ON u.id = sar.user_id
+        LEFT JOIN branches b ON b.id = sar.branch_id
         LEFT JOIN app_agg aa ON aa.user_id = u.id
         WHERE {' AND '.join(where)}
         ORDER BY u.full_name ASC;
@@ -481,10 +485,16 @@ def get_student_rankings(
                     COUNT(CASE WHEN a.status = 'Offered' THEN 1 END) AS offers_count,
                     COUNT(CASE WHEN a.status = 'Shortlisted' THEN 1 END) AS shortlisted_count,
                     COUNT(CASE WHEN a.status = 'Rejected' THEN 1 END) AS rejected_count
-                FROM public.applications a
-                JOIN public.internships i ON i.id = a.internship_id
+                FROM applications a
+                JOIN internships i ON i.id = a.internship_id
                 WHERE i.academic_year_id = %s
                 GROUP BY a.user_id
+            ),
+            manual_offers AS (
+                SELECT user_id, COUNT(*) AS n FROM placement_records
+                WHERE academic_year_id=%s AND application_id IS NULL
+                  AND status IN ('Offered','Accepted','Joined')
+                GROUP BY user_id
             ),
             assess_ranked AS (
                 SELECT
@@ -495,7 +505,7 @@ def get_student_rankings(
                         PARTITION BY ar.user_id, ar.assessment_type
                         ORDER BY ar.conducted_on DESC, ar.created_at DESC
                     ) AS rn
-                FROM public.assessment_records ar
+                FROM assessment_records ar
                 WHERE ar.academic_year_id = %s
             ),
             assess_agg AS (
@@ -510,7 +520,7 @@ def get_student_rankings(
                 SELECT
                     user_id,
                     COALESCE(AVG(percentage), 0) AS aptitude_avg_pct
-                FROM public.assessment_records
+                FROM assessment_records
                 WHERE academic_year_id = %s AND assessment_type = 'Aptitude Mock Test'
                 GROUP BY user_id
             )
@@ -525,11 +535,11 @@ def get_student_rankings(
                 sar.batch_year AS batch_year,
                 COALESCE(sar.cgpa, 0) AS cgpa,
                 sar.aggregate_pct,
-                COALESCE(array_length(u.verified_skills, 1), 0) AS verified_skills_count,
+                COALESCE(JSON_LENGTH(COALESCE(u.verified_skills, JSON_ARRAY())), 0) AS verified_skills_count,
                 u.verified_skills AS verified_skills,
                 (sar.verification_status = 'Verified') AS college_verified,
                 COALESCE(aps.total_applications, 0) AS total_applications,
-                COALESCE(aps.offers_count, 0) AS offers_count,
+                COALESCE(aps.offers_count, 0) + COALESCE(mo.n, 0) AS offers_count,
                 COALESCE(aps.shortlisted_count, 0) AS shortlisted_count,
                 COALESCE(aps.rejected_count, 0) AS rejected_count,
                 COALESCE(aa.best_interview_pct, 0) AS best_interview_pct,
@@ -537,28 +547,29 @@ def get_student_rankings(
                 COALESCE(apt.aptitude_avg_pct, 0) AS aptitude_avg_pct,
                 (
                     COALESCE(sar.cgpa, 0) * %s +
-                    COALESCE(array_length(u.verified_skills, 1), 0) * %s +
+                    COALESCE(JSON_LENGTH(COALESCE(u.verified_skills, JSON_ARRAY())), 0) * %s +
                     COALESCE(aa.best_interview_pct, 0) * %s +
                     COALESCE(aa.latest_lang_pct, 0) * %s +
                     COALESCE(apt.aptitude_avg_pct, 0) * %s +
-                    COALESCE(aps.offers_count, 0) * %s +
+                    (COALESCE(aps.offers_count, 0) + COALESCE(mo.n, 0)) * %s +
                     COALESCE(aps.shortlisted_count, 0) * %s +
                     COALESCE(aps.total_applications, 0) * %s +
                     CASE WHEN sar.verification_status = 'Verified' THEN %s ELSE 0 END
                 ) AS ranking_score
-            FROM public.student_academic_records sar
-            JOIN public.users u ON u.id = sar.user_id
-            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            FROM student_academic_records sar
+            JOIN users u ON u.id = sar.user_id
+            LEFT JOIN branches b ON b.id = sar.branch_id
             LEFT JOIN app_stats aps ON aps.user_id = u.id
+            LEFT JOIN manual_offers mo ON mo.user_id = u.id
             LEFT JOIN assess_agg aa ON aa.user_id = u.id
             LEFT JOIN apt_agg apt ON apt.user_id = u.id
             WHERE sar.academic_year_id = %s
               AND u.role = 'student'
               AND COALESCE(u.is_active, TRUE) = TRUE
               AND sar.is_graduated = FALSE
-            ORDER BY ranking_score DESC, sar.cgpa DESC NULLS LAST, u.full_name ASC;
+            ORDER BY ranking_score DESC, sar.cgpa IS NULL ASC, sar.cgpa DESC, u.full_name ASC;
         """, (
-            year["id"], year["id"], year["id"],
+            year["id"], year["id"], year["id"], year["id"],
             w_cgpa, w_skills, w_mock, w_lang, w_apt, w_offers, w_short, w_apps, w_cv,
             year["id"],
         ))
@@ -616,7 +627,7 @@ def verify_student(student_id: str, req: VerifyStudentRequest):
         raise HTTPException(status_code=400, detail="Invalid student_id format")
 
     with get_db() as cur:
-        cur.execute("SELECT id, full_name, email, role FROM public.users WHERE id = %s;", (s_id,))
+        cur.execute("SELECT id, full_name, email, role FROM users WHERE id = %s;", (s_id,))
         student = cur.fetchone()
         if not student:
             raise HTTPException(status_code=404, detail="Student not found")
@@ -624,12 +635,16 @@ def verify_student(student_id: str, req: VerifyStudentRequest):
             raise HTTPException(status_code=400, detail="Selected user is not a student")
 
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET college_verified = %s
-            WHERE id = %s
-            RETURNING id, full_name, email, college_verified;
+            WHERE id = %s;
         """, (req.college_verified, s_id))
-        updated = cur.fetchone()
+        updated = {
+            "id": student["id"],
+            "full_name": student["full_name"],
+            "email": student["email"],
+            "college_verified": req.college_verified,
+        }
 
     return {
         "status": "success",
@@ -672,7 +687,7 @@ def _apply_student_as_admin(
         raise HTTPException(status_code=400, detail="override_reason is required when bypassing drive eligibility criteria.")
 
     cur.execute("""
-        SELECT id FROM public.applications
+        SELECT id FROM applications
         WHERE user_id = %s AND internship_id = %s;
     """, (student_id, str(internship["id"])))
     if cur.fetchone():
@@ -681,22 +696,30 @@ def _apply_student_as_admin(
     snapshot = build_resume_snapshot(cur, student_id, student_record)
     new_id = str(uuid.uuid4())
     now = datetime.datetime.now(datetime.timezone.utc)
+    now_naive = to_utc_naive(now)
+    is_ovr = bool(elig.get("override_applied"))
+    ovr_reason = (override_reason or "").strip() if is_ovr else None
 
     cur.execute("""
-        INSERT INTO public.applications (
+        INSERT INTO applications (
             id, user_id, internship_id, status, applied_at,
             is_admin_override, override_reason, applied_by_admin_id, resume_snapshot
         )
-        VALUES (%s, %s, %s, 'Applied', %s, %s, %s, %s, %s::jsonb)
-        RETURNING id, user_id, internship_id, status, applied_at, is_admin_override, override_reason;
+        VALUES (%s, %s, %s, 'Applied', %s, %s, %s, %s, %s);
     """, (
-        new_id, student_id, str(internship["id"]), now,
-        bool(elig.get("override_applied")),
-        (override_reason or "").strip() if elig.get("override_applied") else None,
-        admin_id,
+        new_id, student_id, str(internship["id"]), now_naive,
+        is_ovr, ovr_reason, admin_id,
         json.dumps(snapshot, default=str),
     ))
-    saved = cur.fetchone()
+    saved = {
+        "id": new_id,
+        "user_id": student_id,
+        "internship_id": str(internship["id"]),
+        "status": "Applied",
+        "applied_at": now,
+        "is_admin_override": is_ovr,
+        "override_reason": ovr_reason,
+    }
 
     if elig.get("override_applied"):
         log_audit(
@@ -721,12 +744,12 @@ def admin_create_application(
         raise HTTPException(status_code=400, detail="Invalid UUID format for student_id or internship_id")
 
     with get_db() as cur:
-        cur.execute("SELECT id, role FROM public.users WHERE id = %s;", (s_id,))
+        cur.execute("SELECT id, role FROM users WHERE id = %s;", (s_id,))
         student = cur.fetchone()
         if not student or (student.get("role") or "").lower() != "student":
             raise HTTPException(status_code=400, detail="Selected user is not a valid student")
 
-        cur.execute("SELECT * FROM public.internships WHERE id = %s;", (i_id,))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (i_id,))
         internship = cur.fetchone()
         if not internship:
             raise HTTPException(status_code=404, detail="Internship not found")
@@ -771,7 +794,7 @@ def admin_bulk_nominate(
     succeeded = 0
     skipped = []
     with get_db() as cur:
-        cur.execute("SELECT * FROM public.internships WHERE id = %s;", (i_id,))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (i_id,))
         internship = cur.fetchone()
         if not internship:
             raise HTTPException(status_code=404, detail="Internship not found")
@@ -846,7 +869,7 @@ def update_policy(req: UpdatePolicyRequest, current_user: dict = Depends(require
         weights = req.ranking_weights if req.ranking_weights is not None else old_policy["ranking_weights"]
 
         cur.execute("""
-            UPDATE public.placement_policies
+            UPDATE placement_policies
             SET min_aggregate_pct = %s,
                 max_active_atkt = %s,
                 max_offers_per_student = %s,
@@ -860,9 +883,8 @@ def update_policy(req: UpdatePolicyRequest, current_user: dict = Depends(require
                 min_aptitude_avg_pct = %s,
                 waive_unscheduled_training_gate = %s,
                 aptitude_frequency = %s,
-                ranking_weights = %s::jsonb
-            WHERE academic_year_id = %s
-            RETURNING *;
+                ranking_weights = %s
+            WHERE academic_year_id = %s;
         """, (
             req.min_aggregate_pct, req.max_active_atkt, req.max_offers_per_student,
             req.allow_higher_studies, req.allow_startup,
@@ -872,6 +894,7 @@ def update_policy(req: UpdatePolicyRequest, current_user: dict = Depends(require
             req.waive_unscheduled_training_gate, req.aptitude_frequency,
             json.dumps(weights), year["id"],
         ))
+        cur.execute("SELECT id FROM placement_policies WHERE academic_year_id = %s;", (year["id"],))
         updated = cur.fetchone()
 
         log_audit(
@@ -898,18 +921,22 @@ def provision_exam_section_user(
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
 
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.users WHERE lower(email) = %s;", (email_clean,))
+        cur.execute("SELECT id FROM users WHERE LOWER(email) = %s;", (email_clean,))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="An account with this email already exists.")
 
         new_id = str(uuid.uuid4())
         hashed = hash_password(req.password)
         cur.execute("""
-            INSERT INTO public.users (id, full_name, email, password_hash, role, college_verified, skills, verified_skills)
-            VALUES (%s, %s, %s, %s, 'exam_section', TRUE, %s, %s)
-            RETURNING id, full_name, email, role;
-        """, (new_id, req.full_name.strip(), email_clean, hashed, [], []))
-        created = cur.fetchone()
+            INSERT INTO users (id, full_name, email, password_hash, role, college_verified, skills, verified_skills)
+            VALUES (%s, %s, %s, %s, 'exam_section', TRUE, %s, %s);
+        """, (new_id, req.full_name.strip(), email_clean, hashed, to_json([]), to_json([])))
+        created = {
+            "id": new_id,
+            "full_name": req.full_name.strip(),
+            "email": email_clean,
+            "role": "exam_section",
+        }
 
         log_audit(
             cur, None, "user", new_id, "PROVISION_EXAM_SECTION",
@@ -941,16 +968,17 @@ def update_user_account_status(
         raise HTTPException(status_code=400, detail="You cannot deactivate your own admin account.")
 
     with get_db() as cur:
+        cur.execute("SELECT id, full_name, email, role FROM users WHERE id = %s;", (u_id,))
+        existing_u = cur.fetchone()
+        if not existing_u:
+            raise HTTPException(status_code=404, detail="User not found.")
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET is_active = %s,
                 token_version = COALESCE(token_version, 1) + 1
-            WHERE id = %s
-            RETURNING id, full_name, email, role, is_active;
+            WHERE id = %s;
         """, (req.is_active, u_id))
-        updated = cur.fetchone()
-        if not updated:
-            raise HTTPException(status_code=404, detail="User not found.")
+        updated = existing_u
 
         log_audit(
             cur, None, "user", u_id, "USER_STATUS_UPDATE",
@@ -975,17 +1003,17 @@ def admin_reset_user_password(
 
     new_hash = hash_password(req.new_password)
     with get_db() as cur:
-        cur.execute("""
-            UPDATE public.users
-            SET password_hash = %s,
-                must_change_password = TRUE,
-                token_version = COALESCE(token_version, 1) + 1
-            WHERE id = %s
-            RETURNING id, email;
-        """, (new_hash, u_id))
+        cur.execute("SELECT id, email FROM users WHERE id = %s;", (u_id,))
         updated = cur.fetchone()
         if not updated:
             raise HTTPException(status_code=404, detail="User not found.")
+        cur.execute("""
+            UPDATE users
+            SET password_hash = %s,
+                must_change_password = TRUE,
+                token_version = COALESCE(token_version, 1) + 1
+            WHERE id = %s;
+        """, (new_hash, u_id))
 
         create_notification(
             cur, u_id,
@@ -1010,8 +1038,8 @@ def get_audit_logs(
         if academic_year_id:
             cur.execute("""
                 SELECT al.*, u.full_name AS actor_name, u.email AS actor_email
-                FROM public.audit_logs al
-                LEFT JOIN public.users u ON u.id = al.actor_id
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.actor_id
                 WHERE al.academic_year_id = %s OR al.academic_year_id IS NULL
                 ORDER BY al.created_at DESC
                 LIMIT %s;
@@ -1019,8 +1047,8 @@ def get_audit_logs(
         else:
             cur.execute("""
                 SELECT al.*, u.full_name AS actor_name, u.email AS actor_email
-                FROM public.audit_logs al
-                LEFT JOIN public.users u ON u.id = al.actor_id
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.actor_id
                 ORDER BY al.created_at DESC
                 LIMIT %s;
             """, (limit,))
@@ -1034,8 +1062,8 @@ def get_audit_logs(
                 "entity_type": r["entity_type"],
                 "entity_id": str(r["entity_id"]) if r.get("entity_id") else None,
                 "action": r["action"],
-                "old_values": r.get("old_values"),
-                "new_values": r.get("new_values"),
+                "old_values": parse_json_col(r.get("old_values")),
+                "new_values": parse_json_col(r.get("new_values")),
                 "actor_name": r.get("actor_name") or "System",
                 "actor_email": r.get("actor_email") or "",
                 "reason": r.get("reason") or "",

@@ -1,0 +1,58 @@
+.alumni-admin-view .admin-topbar :is(#globalYearSelect, #globalActiveTag, #adminHeaderCrumb + span, .fa-folder-tree) {
+    display: none;
+}
+#tab-alumni, #alumniProfile, .alumni-fields > *, .alumni-filters > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.alumni-filters, .alumni-fields {
+    display: grid;
+    gap: 0.875rem 1rem;
+    align-items: end;
+}
+.alumni-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.alumni-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.alumni-form .form-input, .alumni-form .filter-select { width: 100%; min-width: 0; }
+.alumni-section { margin-bottom: 1rem; }
+.alumni-section h2 { font-size: 1.125rem; color: var(--dark); }
+.alumni-current { margin-top: 0.45rem; font-weight: 700; }
+.alumni-result:not(:empty) { margin: 0 0 0.75rem; color: var(--ok-text); }
+.alumni-section summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding-block: 0.55rem;
+    color: var(--dark);
+}
+.alumni-edit { margin-top: 0.75rem; border-top: 1px solid var(--border); }
+.alumni-form {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: 0.35rem;
+}
+.alumni-form .alumni-save { justify-self: start; }
+.alumni-history { list-style: none; padding-left: 0; margin: 0.5rem 0 0; }
+.alumni-history li { border-block-start: 1px solid var(--border); padding-block: 0.75rem; }
+.alumni-history li:last-child { padding-bottom: 0; }
+.alumni-entry-notes { white-space: pre-wrap; }
+.alumni-save-error { color: var(--danger-text); scroll-margin-top: 5rem; }
+#alumniList { padding: 0; }
+#alumniDue[aria-pressed="true"] {
+    color: var(--action-text);
+    background: var(--action-bg);
+}
+#alumniList .outcomes-table th:nth-child(2) { width: 14%; }
+.alumni-profile-link { margin-bottom: 1rem; }
+
+@media (max-width: 1120px) {
+    .alumni-admin-view .admin-topbar { display: none; }
+}
+@media (max-width: 820px) {
+    #alumniList .outcomes-table td:nth-child(3) { grid-column: 1 / -1; }
+    #alumniList .outcomes-table td:nth-child(2), #alumniList .outcomes-table td:nth-child(4) { grid-row: 2; }
+}
+@media (max-width: 580px) {
+    .alumni-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .alumni-filters > :first-child { grid-column: 1 / -1; }
+    .alumni-fields { grid-template-columns: minmax(0, 1fr); }
+    #alumniDue, .alumni-form .alumni-save { width: 100%; justify-content: center; }
+}

@@ -4,7 +4,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from app.database import get_db
+from app.database import get_db, to_utc_naive
 from app.auth import get_current_user, require_student
 from app.services.ai_service import generate_quiz, get_feedback, get_skill_gap_plan
 from app.services.rate_limit import rate_limit_quiz
@@ -38,15 +38,15 @@ def api_generate_quiz(req: QuizRequest, current_user: dict = Depends(require_stu
         raise HTTPException(status_code=400, detail="Skill parameter is required.")
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    cooldown_cutoff = now - datetime.timedelta(hours=QUIZ_COOLDOWN_HOURS)
+    cooldown_cutoff = to_utc_naive(now - datetime.timedelta(hours=QUIZ_COOLDOWN_HOURS))
 
     with get_db() as cur:
         # Enforce 24-hour failed-attempt cooldown on the backend
         cur.execute("""
             SELECT attempted_at
-            FROM public.quiz_attempts
+            FROM quiz_attempts
             WHERE user_id = %s
-              AND lower(skill_name) = lower(%s)
+              AND LOWER(skill_name) = LOWER(%s)
               AND passed = FALSE
               AND attempted_at > %s
             ORDER BY attempted_at DESC
@@ -69,9 +69,9 @@ def api_generate_quiz(req: QuizRequest, current_user: dict = Depends(require_stu
         expires_at = now + datetime.timedelta(minutes=QUIZ_SESSION_MINUTES)
 
         cur.execute("""
-            INSERT INTO public.quiz_sessions (id, user_id, skill_name, questions, created_at, expires_at, submitted)
-            VALUES (%s, %s, %s, %s::jsonb, %s, %s, FALSE);
-        """, (session_id, current_user["id"], skill_clean, json.dumps(quiz_data), now, expires_at))
+            INSERT INTO quiz_sessions (id, user_id, skill_name, questions, created_at, expires_at, submitted)
+            VALUES (%s, %s, %s, %s, %s, %s, FALSE);
+        """, (session_id, current_user["id"], skill_clean, json.dumps(quiz_data), to_utc_naive(now), to_utc_naive(expires_at)))
 
     # Strip correctIndex before sending to client (anti-cheat)
     sanitized_questions = [

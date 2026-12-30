@@ -32,7 +32,7 @@ function showExamToast(msg, type = 'info') {
     const bg = type === 'success' ? 'var(--ok-bg)' : type === 'error' ? 'var(--danger-bg)' : 'var(--info-bg)';
     const bd = type === 'success' ? 'var(--ok-border)' : type === 'error' ? 'var(--danger-border)' : 'var(--info-border)';
     const col = type === 'success' ? 'var(--ok-text)' : type === 'error' ? 'var(--danger-text)' : 'var(--info-text)';
-    el.style.cssText = `background:${bg};color:${col};border:1px solid ${bd};padding:12px 16px;border-radius:10px;font-size:0.86rem;font-weight:600;box-shadow:var(--shadow-md);max-width:min(400px, calc(100vw - 24px));`;
+    el.style.cssText = `background:${bg};color:${col};border:1px solid ${bd};padding:12px 16px;border-radius:10px;font-size:var(--type-secondary);font-weight:600;box-shadow:var(--shadow-md);max-width:min(400px, calc(100vw - 24px));`;
     el.textContent = msg;
     c.appendChild(el);
     setTimeout(() => el.remove(), 4500);
@@ -139,7 +139,11 @@ async function onExamYearSelect() {
 function switchExamTab(tab, opts = {}) {
     ['overview', 'queue', 'ledger', 'folders', 'audit'].forEach(t => {
         document.getElementById('etab-' + t)?.classList.toggle('hidden', t !== tab);
-        document.getElementById('enav-' + t)?.classList.toggle('active', t === tab);
+        const link = document.getElementById('enav-' + t);
+        link?.classList.toggle('active', t === tab);
+        const button = link?.querySelector('button');
+        if (t === tab) button?.setAttribute('aria-current', 'page');
+        else button?.removeAttribute('aria-current');
     });
     if (tab === 'overview') loadExamOverview();
     if (tab === 'queue') {
@@ -180,7 +184,7 @@ async function loadExamOverview() {
         const bRows = document.getElementById('ovBranchRows');
         bRows.innerHTML = branches.length ? branches.map(b => `
             <tr>
-                <td><strong>${esc(b.branch_code)}</strong><div style="font-size:0.74rem;color:var(--text-muted);">${esc(b.branch_name)}</div></td>
+                <td><strong>${esc(b.branch_code)}</strong><div style="font-size:var(--type-secondary);color:var(--text-muted);">${esc(b.branch_name)}</div></td>
                 <td><b>${b.total}</b></td>
                 <td><span style="color:var(--ok-text);font-weight:600;">${b.verified}</span></td>
                 <td><span style="color:var(--warn-text);font-weight:700;">${b.pending}</span></td>
@@ -188,7 +192,7 @@ async function loadExamOverview() {
                 <td>${b.atkt_count}</td>
                 <td>${b.avg_cgpa ?? '—'}</td>
                 <td>
-                    <button class="btn btn-outline" style="padding:4px 9px;font-size:0.76rem;" onclick="switchExamTab('queue', {branch_id:'${esc(b.branch_id)}', status:''})">
+                    <button class="btn btn-outline" style="padding:4px 9px;font-size:var(--type-secondary);" onclick="switchExamTab('queue', {branch_id:'${esc(b.branch_id)}', status:''})">
                         Queue →
                     </button>
                 </td>
@@ -200,12 +204,12 @@ async function loadExamOverview() {
             return `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-light);flex-wrap:wrap;">
                 <div style="min-width:0;flex:1;">
-                    <div style="font-weight:600;font-size:0.88rem;">${esc(s.full_name)} <span class="badge-neutral" style="margin-left:4px;">${esc(s.branch_code)} • Yr ${s.study_year}</span></div>
-                    <div style="font-size:0.76rem;color:var(--text-muted);">${esc(s.email)} ${s.aggregate_pct != null ? `· Agg ${s.aggregate_pct}%` : '· Marks Missing'}</div>
+                    <div style="font-weight:600;font-size:var(--type-secondary);">${esc(s.full_name)} <span class="badge-neutral" style="margin-left:4px;">${esc(s.branch_code)} • Yr ${s.study_year}</span></div>
+                    <div style="font-size:var(--type-secondary);color:var(--text-muted);">${esc(s.email)} ${s.aggregate_pct != null ? `· Agg ${s.aggregate_pct}%` : '· Marks Missing'}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                     <span class="status-pill ${stCls}">${esc(s.verification_status)}</span>
-                    <button class="btn btn-outline" style="padding:4px 10px;font-size:0.76rem;" onclick="openInspectModal('${s.record_id}')">Inspect</button>
+                    <button class="btn btn-outline" style="padding:4px 10px;font-size:var(--type-secondary);" onclick="openInspectModal('${s.record_id}')">Inspect</button>
                 </div>
             </div>`;
         }).join('') : '<div style="text-align:center;padding:2rem;color:var(--ok-text);font-weight:600;"><i class="fas fa-check-circle"></i> All student marks verified for this Academic Year!</div>';
@@ -241,7 +245,7 @@ function renderExamFoldersGrid() {
                 ${y.is_active ? '<span class="tag">Active Year</span>' : '<span class="badge-neutral">Archive</span>'}
             </div>
             <h3 style="font-size:1.25rem;margin-bottom:6px;">AY ${esc(y.label)}</h3>
-            <div style="font-size:0.85rem;color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;">
+            <div style="font-size:var(--type-secondary);color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;">
                 <span><i class="fas fa-users"></i> Total: <b>${y.total_students}</b></span>
                 <span style="color:var(--ok-text);"><i class="fas fa-check-circle"></i> Verified: <b>${y.verified_count}</b></span>
                 <span style="color:var(--warn-text);"><i class="fas fa-clock"></i> Pending: <b>${y.pending_count}</b></span>
@@ -301,7 +305,11 @@ async function loadExamStudents(page = 1) {
     if (!currentYearId) return;
     examCurrentPage = page;
     const tbody = document.getElementById('examStudentRows');
-    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:2rem;"><i class="fas fa-spinner fa-spin fa-2x"></i></td></tr>';
+    const summary = document.getElementById('examQueueStats');
+    const pBar = document.getElementById('examPaginationBar');
+    summary.textContent = 'Loading student records…';
+    pBar.replaceChildren();
+    tbody.innerHTML = '<tr><td colspan="11" class="workflow-state"><p>Loading student records…</p></td></tr>';
 
     const params = new URLSearchParams({
         academic_year_id: currentYearId,
@@ -324,58 +332,58 @@ async function loadExamStudents(page = 1) {
 
     try {
         const res = await authenticatedFetch(`/exam/students?${params.toString()}`);
+        if (!res.ok) throw new Error('Could not load student records.');
         const json = await safeJson(res);
         examStudentsCache = Array.isArray(json.data) ? json.data : [];
         const total = json.total ?? examStudentsCache.length;
         const totalPages = json.total_pages ?? 1;
-        document.getElementById('examQueueStats').textContent = `${total} total student record(s) — showing ${examStudentsCache.length} on page ${examCurrentPage} of ${totalPages}`;
-        const pBar = document.getElementById('examPaginationBar');
+        summary.textContent = `${total} student record${total === 1 ? '' : 's'}`;
         if (pBar) {
             pBar.innerHTML = `
-                <span>Page <b>${examCurrentPage}</b> of <b>${totalPages}</b> (${total} records)</span>
-                <div style="display:flex;gap:8px;">
-                    <button class="btn btn-outline" style="padding:4px 10px;" ${examCurrentPage <= 1 ? 'disabled' : ''} onclick="loadExamStudents(${examCurrentPage - 1})">Prev</button>
-                    <button class="btn btn-outline" style="padding:4px 10px;" ${examCurrentPage >= totalPages ? 'disabled' : ''} onclick="loadExamStudents(${examCurrentPage + 1})">Next</button>
+                <span>Page ${examCurrentPage} of ${totalPages}</span>
+                <div class="workflow-actions">
+                    <button class="btn btn-outline" ${examCurrentPage <= 1 ? 'disabled' : ''} onclick="loadExamStudents(${examCurrentPage - 1})">Previous</button>
+                    <button class="btn btn-outline" ${examCurrentPage >= totalPages ? 'disabled' : ''} onclick="loadExamStudents(${examCurrentPage + 1})">Next</button>
                 </div>`;
         }
 
         if (!examStudentsCache.length) {
-            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:2.5rem;color:var(--text-muted);">No matching student records found.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="11" class="workflow-state"><p>No student records match these filters.</p></td></tr>';
             return;
         }
 
         tbody.innerHTML = examStudentsCache.map(s => {
             const secMark = s.is_dse ? (s.diploma_pct != null ? `${s.diploma_pct}% (Dip)` : '—') : (s.twelfth_pct != null ? `${s.twelfth_pct}% (12th)` : '—');
-            const stCls = s.verification_status === 'Verified' ? 'st-verified' : s.verification_status === 'Rejected' ? 'st-rejected' : 'st-pending';
-            const stIcon = s.verification_status === 'Verified' ? 'fa-lock' : s.verification_status === 'Rejected' ? 'fa-times-circle' : 'fa-clock';
+            const stCls = s.verification_status === 'Verified' ? 'status-positive' : s.verification_status === 'Rejected' ? 'status-negative' : 'status-pending';
             const checkedAttr = selectedExamRecordIds.has(s.record_id) ? 'checked' : '';
             return `
             <tr>
-                <td><input type="checkbox" class="exam-rec-check" value="${s.record_id}" ${checkedAttr} onchange="toggleExamCheck('${s.record_id}', this.checked)"></td>
+                <td class="row-select"><input type="checkbox" class="exam-rec-check" aria-label="Select ${esc(s.full_name)}" value="${s.record_id}" ${checkedAttr} onchange="toggleExamCheck('${s.record_id}', this.checked)"></td>
                 <td>
                     <strong>${esc(s.full_name)}</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">${esc(s.email)} ${s.roll_number ? '• ' + esc(s.roll_number) : ''}</div>
+                    <div class="record-meta">${esc(s.email)} ${s.roll_number ? '• ' + esc(s.roll_number) : ''}</div>
                 </td>
                 <td>${esc(s.branch_code || '—')} • Yr ${s.study_year}</td>
-                <td>${s.is_dse ? '<span class="tag">DSE</span>' : 'Regular'}</td>
+                <td>${s.is_dse ? 'DSE' : 'Regular'}</td>
                 <td>${s.tenth_pct != null ? s.tenth_pct + '%' : '—'}</td>
                 <td>${secMark}</td>
                 <td><b>${s.aggregate_pct != null ? s.aggregate_pct + '%' : '—'}</b></td>
                 <td>${s.cgpa != null ? s.cgpa : '—'}</td>
                 <td>${s.active_atkt_count != null ? s.active_atkt_count : '<span style="color:var(--text-muted);">Unset</span>'}</td>
                 <td>
-                    <span class="status-pill ${stCls}"><i class="fas ${stIcon}"></i> ${esc(s.verification_status)}</span>
-                    ${s.exam_remark ? `<div style="font-size:0.74rem;color:var(--text-muted);max-width:160px;">${esc(s.exam_remark)}</div>` : ''}
+                    <span class="record-status ${stCls}">${esc(s.verification_status)}</span>
+                    ${s.exam_remark ? `<div class="record-meta">${esc(s.exam_remark)}</div>` : ''}
                 </td>
                 <td>
-                    <button class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="openInspectModal('${s.record_id}')">
-                        <i class="fas fa-edit"></i> Inspect
-                    </button>
+                    <div class="record-actions">
+                        <button class="btn btn-outline" onclick="openInspectModal('${s.record_id}')">Inspect</button>
+                    </div>
                 </td>
             </tr>`;
         }).join('');
     } catch (_) {
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--danger-text);">Failed to load student queue.</td></tr>';
+        summary.textContent = '';
+        tbody.innerHTML = '<tr><td colspan="11" class="workflow-state workflow-state-error" role="alert"><p>Could not load student records. Select Refresh to try again.</p></td></tr>';
     }
 }
 
@@ -437,7 +445,7 @@ function openInspectModal(recordId) {
 
     const btns = document.getElementById('inspActionBtns');
     if (!isExamOfficer) {
-        btns.innerHTML = '<p style="color:var(--warn-text);font-size:0.85rem;">Read-only view: Only Exam Section officers can verify, reject, or unlock marks.</p>';
+        btns.innerHTML = '<p style="color:var(--warn-text);font-size:var(--type-secondary);">Read-only view: Only Exam Section officers can verify, reject, or unlock marks.</p>';
     }
 
     document.getElementById('inspectModal').classList.remove('hidden');
@@ -623,11 +631,11 @@ async function loadExamAuditLogs() {
         const rows = Array.isArray(json.data) ? json.data : [];
         tbody.innerHTML = rows.length ? rows.map(l => `
             <tr>
-                <td style="font-size:0.78rem;">${l.created_at ? new Date(l.created_at).toLocaleString('en-IN') : '—'}</td>
-                <td><strong>${esc(l.actor_name)}</strong><div style="font-size:0.74rem;color:var(--text-muted);">${esc(l.actor_email)}</div></td>
+                <td style="font-size:var(--type-secondary);">${l.created_at ? new Date(l.created_at).toLocaleString('en-IN') : '—'}</td>
+                <td><strong>${esc(l.actor_name)}</strong><div style="font-size:var(--type-secondary);color:var(--text-muted);">${esc(l.actor_email)}</div></td>
                 <td><span class="tag">${esc(l.action)}</span></td>
                 <td>${esc(l.entity_type)}</td>
-                <td style="font-size:0.8rem;">${esc(l.reason || JSON.stringify(l.new_values || {}))}</td>
+                <td style="font-size:var(--type-secondary);">${esc(l.reason || JSON.stringify(l.new_values || {}))}</td>
             </tr>`).join('')
             : '<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text-muted);">No Exam Section audit events recorded for this year yet.</td></tr>';
     } catch (_) {

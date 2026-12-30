@@ -1,0 +1,75 @@
+#tab-reports, #tab-higher-studies, #admissionFields, .admission-filters > *, .report-toolbar > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.admission-filters, .report-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: end;
+}
+
+.report-toolbar { grid-template-columns: minmax(10rem, 1fr) auto; }
+#admissionFields input, #admissionFields select { min-width: 0; max-width: 100%; }
+#admissionProof { padding: 0.4rem; }
+.admission-notes { margin-top: 1rem; }
+#admissionError:not(:empty) { color: var(--danger-text); margin-bottom: 1rem; }
+#admissionError, #annualReportContent { scroll-margin-top: 5rem; }
+#reportStatus:empty { display: none; }
+
+.report-section { margin: 0 0 1rem; }
+.report-section h2 { font-size: 1.125rem; }
+.report-section.report-records, #admissionList { padding: 0; }
+.report-section.report-records h2 { padding: 0.9rem 1rem; }
+
+.outcomes-table { table-layout: fixed; }
+.outcomes-table th { position: static; white-space: normal; }
+.outcomes-table td { vertical-align: middle; }
+.outcomes-table th:first-child, .outcomes-table th:nth-child(2) { width: 19%; }
+#admissionList th:first-child, #admissionList th:nth-child(2) { width: 28%; }
+
+.report-figures {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.8rem;
+}
+.report-figures > div { border-top: 1px solid var(--border); padding-top: 0.55rem; }
+.report-figures dt { color: var(--text-muted); font-size: var(--type-secondary); }
+.report-figures dd { margin: 0.25rem 0 0; font-weight: 700; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.report-coverage { margin-top: 0.65rem; }
+.report-notes { margin-block: 1rem; color: var(--text-muted); }
+.report-notes summary { cursor: pointer; padding: 0.6rem 0; }
+.report-notes ul { padding-left: 1.4rem; }
+
+@media (max-width: 820px) {
+    .outcomes-table, .outcomes-table tbody { display: block; }
+    .outcomes-table thead { display: none; }
+    .outcomes-table tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+        padding: 0.85rem 1rem;
+        border-block-start: 1px solid var(--border);
+    }
+    .outcomes-table td:first-child { grid-column: 1 / -1; }
+    #admissionList .outcomes-table td:nth-child(2) { grid-column: 1 / -1; }
+    .outcomes-table td { padding: 0; border: 0; }
+    .outcomes-table td:not(:first-child):not([data-label="Details"])::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 0.15rem;
+        font-size: var(--type-secondary);
+        color: var(--text-muted);
+    }
+    .outcomes-table tr:hover td { background: transparent; }
+}
+
+@media (max-width: 600px) {
+    .admission-filters, .report-toolbar { grid-template-columns: minmax(0, 1fr); }
+    #admissionNew, #admissionSave { width: 100%; justify-content: center; }
+    #admissionForm .placement-grid { grid-template-columns: minmax(0, 1fr); }
+    .report-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #annualReportDownloads button { flex: 1; justify-content: center; }
+}

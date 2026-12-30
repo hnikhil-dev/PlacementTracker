@@ -1,9 +1,11 @@
 import json
 import uuid
 import logging
+from unicodedata import category
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from app.database import get_db, parse_skills
+from app.database import get_db, parse_skills, parse_json_col, to_json
 from app.auth import require_admin, require_student
 from app.services.eligibility_service import (
     get_active_academic_year,
@@ -42,14 +44,14 @@ def _assemble_resume_payload(cur, user_id: str, academic_year_id: str | None = N
             raise HTTPException(status_code=400, detail="Invalid application_id.")
         cur.execute("""
             SELECT a.resume_snapshot, i.academic_year_id, ay.label AS year_label
-            FROM public.applications a
-            JOIN public.internships i ON i.id = a.internship_id
-            LEFT JOIN public.academic_years ay ON ay.id = i.academic_year_id
+            FROM applications a
+            JOIN internships i ON i.id = a.internship_id
+            LEFT JOIN academic_years ay ON ay.id = i.academic_year_id
             WHERE a.id = %s AND a.user_id = %s;
         """, (a_uuid, str(user_id)))
         app_row = cur.fetchone()
-        if app_row and app_row.get("resume_snapshot"):
-            snap = app_row["resume_snapshot"]
+        snap = parse_json_col(app_row.get("resume_snapshot")) if app_row else None
+        if snap:
             return {
                 "user_id": str(user_id),
                 "full_name": snap.get("student_name") or "Student",
@@ -64,13 +66,13 @@ def _assemble_resume_payload(cur, user_id: str, academic_year_id: str | None = N
             }
 
     year = resolve_academic_year(cur, academic_year_id)
-    cur.execute("SELECT id, full_name, email, skills, verified_skills FROM public.users WHERE id = %s;", (str(user_id),))
+    cur.execute("SELECT id, full_name, email, skills, verified_skills FROM users WHERE id = %s;", (str(user_id),))
     u = cur.fetchone()
     if not u:
         raise HTTPException(status_code=404, detail="Student not found.")
 
     rec = get_student_academic_record(cur, str(user_id), year["id"])
-    cur.execute("SELECT * FROM public.student_resumes WHERE user_id = %s;", (str(user_id),))
+    cur.execute("SELECT * FROM student_resumes WHERE user_id = %s;", (str(user_id),))
     res = cur.fetchone() or {}
 
     acad = {}
@@ -99,10 +101,10 @@ def _assemble_resume_payload(cur, user_id: str, academic_year_id: str | None = N
         "linkedin_url": res.get("linkedin_url") or "",
         "github_url": res.get("github_url") or "",
         "portfolio_url": res.get("portfolio_url") or "",
-        "projects": res.get("projects") or [],
-        "experience": res.get("experience") or [],
-        "certifications": res.get("certifications") or [],
-        "achievements": res.get("achievements") or [],
+        "projects": parse_json_col(res.get("projects"), []),
+        "experience": parse_json_col(res.get("experience"), []),
+        "certifications": parse_json_col(res.get("certifications"), []),
+        "achievements": parse_json_col(res.get("achievements"), []),
         "selected_template": res.get("selected_template") or "ats-classic",
         "updated_at": res["updated_at"].isoformat() if res.get("updated_at") else None,
     }
@@ -156,27 +158,28 @@ def update_my_resume(req: ResumeUpdateRequest, current_user: dict = Depends(requ
 
     with get_db() as cur:
         cur.execute("""
-            INSERT INTO public.student_resumes (
-                user_id, headline, career_objective, phone,
+            INSERT INTO student_resumes (
+                id, user_id, headline, career_objective, phone,
                 linkedin_url, github_url, portfolio_url,
                 projects, experience, certifications, achievements,
                 selected_template, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s, NOW())
-            ON CONFLICT (user_id) DO UPDATE SET
-                headline = EXCLUDED.headline,
-                career_objective = EXCLUDED.career_objective,
-                phone = EXCLUDED.phone,
-                linkedin_url = EXCLUDED.linkedin_url,
-                github_url = EXCLUDED.github_url,
-                portfolio_url = EXCLUDED.portfolio_url,
-                projects = EXCLUDED.projects,
-                experience = EXCLUDED.experience,
-                certifications = EXCLUDED.certifications,
-                achievements = EXCLUDED.achievements,
-                selected_template = EXCLUDED.selected_template,
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON DUPLICATE KEY UPDATE
+                headline = VALUES(headline),
+                career_objective = VALUES(career_objective),
+                phone = VALUES(phone),
+                linkedin_url = VALUES(linkedin_url),
+                github_url = VALUES(github_url),
+                portfolio_url = VALUES(portfolio_url),
+                projects = VALUES(projects),
+                experience = VALUES(experience),
+                certifications = VALUES(certifications),
+                achievements = VALUES(achievements),
+                selected_template = VALUES(selected_template),
                 updated_at = NOW();
         """, (
+            str(uuid.uuid4()),
             current_user["id"],
             (req.headline or "").strip(),
             (req.career_objective or "").strip(),
@@ -192,27 +195,39 @@ def update_my_resume(req: ResumeUpdateRequest, current_user: dict = Depends(requ
         ))
 
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET skills = %s, verified_skills = %s
             WHERE id = %s;
-        """, (cleaned_skills, retained_verified, current_user["id"]))
+        """, (to_json(cleaned_skills), to_json(retained_verified), current_user["id"]))
 
         payload = _assemble_resume_payload(cur, current_user["id"])
 
     return {"status": "success", "message": "Resume saved successfully.", "data": payload}
 
 
+def _resume_pdf_response(payload):
+    safe_name = "".join(
+        c if c.isalnum() or c in ("-", "_") or category(c).startswith("M") else "_"
+        for c in payload["full_name"]
+    )
+    filename = safe_name + "_ATS_Resume.pdf"
+    ascii_name = "".join(c if c.isascii() else "_" for c in safe_name).strip("_")
+    fallback = (ascii_name or "Student") + "_ATS_Resume.pdf"
+    return Response(
+        content=generate_ats_resume_pdf(payload),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename, safe="")}',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.get("/me/pdf")
 def download_my_resume_pdf(current_user: dict = Depends(require_student)):
     with get_db() as cur:
         payload = _assemble_resume_payload(cur, current_user["id"])
-    pdf_bytes = generate_ats_resume_pdf(payload)
-    safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in payload["full_name"])
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}_ATS_Resume.pdf"'},
-    )
+    return _resume_pdf_response(payload)
 
 
 @router.get("/student/{user_id}")
@@ -244,10 +259,4 @@ def admin_download_student_resume_pdf(
         raise HTTPException(status_code=400, detail="Invalid user_id.")
     with get_db() as cur:
         payload = _assemble_resume_payload(cur, u_id, academic_year_id=academic_year_id, application_id=application_id)
-    pdf_bytes = generate_ats_resume_pdf(payload)
-    safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in payload["full_name"])
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}_ATS_Resume.pdf"'},
-    )
+    return _resume_pdf_response(payload)

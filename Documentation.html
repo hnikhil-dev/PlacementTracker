@@ -594,7 +594,7 @@
             </div>
             <h1>Smart <span>Placement Tracker</span> Platform</h1>
             <p>
-                An enterprise student placement management and internship ecosystem powered by Python FastAPI, Supabase PostgreSQL, and Google Gemini AI.
+                An enterprise student placement management and internship ecosystem powered by Python FastAPI, local MySQL 8.x, and Google Gemini AI.
             </p>
             <div class="header-actions">
                 <a href="Placement_Tracker_Documentation.pdf" target="_blank" class="btn-header btn-primary-header">
@@ -722,7 +722,7 @@
                             <div class="callout callout-info" style="margin-top: 10px;">
                                 <i class="fas fa-file-pdf"></i>
                                 <div>
-                                    <strong>Safe Cloud Storage:</strong> Resumes are securely saved in Supabase Storage. A direct link is added to your profile so recruiters and placement officers can view it with one click.
+                                    <strong>Safe Local Disk Storage:</strong> Resumes are securely saved in local storage (<code>uploads/resumes/</code>) or generated via ReportLab ATS PDFs. A direct link is added to your profile so recruiters and placement officers can view it with one click.
                                 </div>
                             </div>
                         </div>
@@ -865,13 +865,13 @@
                             </tr>
                             <tr>
                                 <td><strong>Primary Database</strong></td>
-                                <td>PostgreSQL (Supabase)</td>
-                                <td>Relational data model with native UUID keys, ACID transactions, and threaded connection pooling (<code>psycopg2</code>).</td>
+                                <td>Local MySQL 8.x</td>
+                                <td>Relational data model with UUID keys, ACID transactions, and threaded connection pooling (<code>PyMySQL</code>).</td>
                             </tr>
                             <tr>
-                                <td><strong>Cloud File Storage</strong></td>
-                                <td>Supabase Storage (Bucket: <code>resumes</code>)</td>
-                                <td>Secure cloud bucket hosting student resume PDFs with public read policies.</td>
+                                <td><strong>Local File Storage</strong></td>
+                                <td>Local Disk (<code>uploads/resumes/</code>)</td>
+                                <td>Dedicated local storage directory serving resume PDFs directly via FastAPI with path-traversal protection.</td>
                             </tr>
                             <tr>
                                 <td><strong>Artificial Intelligence</strong></td>
@@ -942,8 +942,8 @@
                 <ul style="margin-left: 20px; color: var(--slate-700); margin-bottom: 20px;">
                     <li><strong>BCrypt Password Hashing:</strong> Passwords are never stored in plain text. Hashed with 10 salt rounds before database insertion.</li>
                     <li><strong>Stateless JWT Tokens:</strong> Sessions use HS256 signed JSON Web Tokens containing user ID, email, and role, expiring after 7 days.</li>
-                    <li><strong>SQL Injection Immunity:</strong> All database operations execute through parameterized psycopg2 queries (<code>%s</code> placeholders).</li>
-                    <li><strong>Supabase Row Level Security (RLS):</strong> Enabled across all public tables to prevent unauthorized direct queries through public PostgREST APIs.</li>
+                    <li><strong>SQL Injection Immunity:</strong> All database operations execute through parameterized PyMySQL queries (<code>%s</code> placeholders).</li>
+                    <li><strong>Role-Based Access Control (RBAC):</strong> Strict FastAPI route dependencies separate Student, Exam Section, and T&amp;P Admin privileges.</li>
                 </ul>
 
                 <div class="subheading"><i class="fas fa-network-wired"></i> Core REST API Endpoints</div>
@@ -980,7 +980,7 @@
                                 <td><span class="pill-badge post">POST</span></td>
                                 <td><code>/api/profile/upload-resume</code></td>
                                 <td>Student</td>
-                                <td>Extracts PDF text, regex-matches master skills, uploads to Supabase storage.</td>
+                                <td>Extracts PDF text, regex-matches master skills, saves to local disk storage.</td>
                             </tr>
                             <tr>
                                 <td><span class="pill-badge post">POST</span></td>
@@ -1089,38 +1089,38 @@
                     </table>
                 </div>
 
-                <div class="subheading"><i class="fas fa-database"></i> Setting up Supabase from Scratch (Step-by-Step)</div>
-                <p style="margin-bottom: 16px;">If you or your client are launching on a brand new laptop with a fresh Supabase account, follow these 4 simple steps:</p>
+                <div class="subheading"><i class="fas fa-database"></i> Setting up Local MySQL from Scratch (Step-by-Step)</div>
+                <p style="margin-bottom: 16px;">If you or your client are launching on a brand new college server or workstation with local MySQL, follow these 4 simple steps:</p>
                 <ol class="step-list">
                     <li class="step-item">
                         <div class="step-num">1</div>
-                        <div class="step-title">Create a Free Project on Supabase</div>
+                        <div class="step-title">Install Local MySQL 8.x</div>
                         <div class="step-desc">
-                            Go to <a href="https://supabase.com" target="_blank" style="color: var(--brand-600); font-weight: 600;">supabase.com</a>, sign up or log in, and click <strong>New Project</strong>. Choose a project name (e.g. <code>placement-tracker</code>), set a secure Database Password (make sure to write this down!), and select your nearest region.
+                            Install MySQL Server locally (<code>sudo apt install -y mysql-server</code> on Ubuntu or MySQL Community Server on Windows) and ensure the service is running on port <code>3306</code>.
                         </div>
                     </li>
                     <li class="step-item">
                         <div class="step-num">2</div>
-                        <div class="step-title">Get Connection String &amp; API Keys</div>
+                        <div class="step-title">Create Local Database &amp; App User</div>
                         <div class="step-desc">
                             <ul style="margin-top: 6px;">
-                                <li><strong>Database URI:</strong> Go to <em>Project Settings (⚙️) &rarr; Database &rarr; Connection string (URI tab)</em>. Copy the URI and replace <code>[YOUR-PASSWORD]</code> with your password.</li>
-                                <li><strong>API Credentials:</strong> Go to <em>Project Settings (⚙️) &rarr; API</em>. Copy your <strong>Project URL</strong> and <strong>anon key</strong>.</li>
+                                <li><strong>Database:</strong> Run <code>CREATE DATABASE placement_tracker CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;</code></li>
+                                <li><strong>App User:</strong> Create a dedicated MySQL user (e.g., <code>placement_user</code>) and grant privileges on <code>placement_tracker.*</code>.</li>
                             </ul>
                         </div>
                     </li>
                     <li class="step-item">
                         <div class="step-num">3</div>
-                        <div class="step-title">Create the "resumes" Storage Bucket</div>
+                        <div class="step-title">Configure Local File Storage</div>
                         <div class="step-desc">
-                            In the left sidebar, click <strong>Storage (📁) &rarr; New bucket</strong>. Name the bucket exactly <code>resumes</code> and toggle <strong>Public bucket: ON</strong>. This allows seamless student PDF resume uploads and recruiter downloads.
+                            Set <code>LOCAL_STORAGE_DIR=uploads/resumes</code> in <code>.env</code>. The application automatically creates the folder and serves PDFs locally with zero cloud storage required.
                         </div>
                     </li>
                     <li class="step-item">
                         <div class="step-num">4</div>
                         <div class="step-title">Run the Project (Automatic Table &amp; Skill Bootstrapping)</div>
                         <div class="step-desc">
-                            Paste the credentials into <code>.env</code> and double-click <strong><code>run.bat</code></strong>. You don't even need to write SQL queries—the backend's self-bootstrapper connects automatically, builds all 6 tables, seeds 160+ master skills, creates the default admin, and populates sample company listings!
+                            Add your MySQL credentials to <code>.env</code> and run <strong><code>./run.sh</code></strong> (or <strong><code>run.bat</code></strong> on Windows). You don't even need to run SQL manually—the backend's self-bootstrapper connects automatically, builds all 21 tables from <code>mysql_setup.sql</code>, seeds 150+ master skills, creates default officer accounts, and populates sample drives!
                         </div>
                     </li>
                 </ol>
@@ -1129,10 +1129,10 @@
 
                 <div class="faq-item">
                     <div class="faq-question">
-                        <span>Q1: What happens if the client inserts a brand new, empty Supabase database into .env?</span>
+                        <span>Q1: What happens if the client points .env to a brand new, empty MySQL database?</span>
                     </div>
                     <div class="faq-answer">
-                        The application has an <strong>Automatic Self-Bootstrapper</strong> (<code>init_db.py</code>). On startup, it detects if the database is fresh, automatically runs <code>supabase_setup.sql</code> to create all tables and indexes, seeds 160+ master skills, creates the default administrator, and seeds 5 initial internship listings (Google, Microsoft, Amazon, Meta, TCS). Zero manual SQL required.
+                        The application has an <strong>Automatic Self-Bootstrapper</strong> (<code>init_db.py</code>). On startup, it detects if the database is fresh, automatically runs <code>mysql_setup.sql</code> to create all 21 tables and indexes, seeds 150+ master skills, creates the default administrator and Exam Section accounts, and seeds 5 initial internship listings (Google, Microsoft, Amazon, Meta, TCS). Zero manual SQL required.
                     </div>
                 </div>
 
@@ -1141,7 +1141,7 @@
                         <span>Q2: What happens if Google Gemini AI key is offline or expires?</span>
                     </div>
                     <div class="faq-answer">
-                        The system has a built-in <strong>Emergency Offline Fallback Engine</strong>. It includes curated question banks for 15+ major technologies (Python, Java, React, SQL, Docker, C++, etc.). If the Gemini API key fails or has zero quota, quizzes continue to work seamlessly without crashing.
+                        The system has a built-in <strong>Emergency Offline Fallback Engine</strong>. It includes curated question banks for 17 major technologies (Python, Java, React, SQL, Docker, C++, etc.). If the Gemini API key is blank or fails, quizzes continue to work seamlessly without crashing.
                     </div>
                 </div>
 
@@ -1150,7 +1150,7 @@
                         <span>Q3: What if someone uploads a scanned image PDF instead of a text PDF?</span>
                     </div>
                     <div class="faq-answer">
-                        The <code>pypdf</code> text extraction engine parses standard PDF text layers. For scanned PDFs (which are raw images), it safely uploads the resume to Supabase Storage and informs the student to select or confirm their skills manually if text cannot be extracted, ensuring zero crashes.
+                        The <code>pypdf</code> text extraction engine parses standard PDF text layers. For scanned PDFs (which are raw images), it safely stores the resume locally under <code>uploads/resumes/</code> and informs the student to select or confirm their skills manually if text cannot be extracted, ensuring zero crashes.
                     </div>
                 </div>
 

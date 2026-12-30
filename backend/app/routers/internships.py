@@ -3,7 +3,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from app.database import get_db, parse_skills, parse_int_list
+from app.database import get_db, parse_skills, parse_int_list, to_json, to_utc_naive
 from app.auth import get_optional_current_user, require_admin
 from app.services.eligibility_service import (
     resolve_academic_year,
@@ -233,7 +233,7 @@ def get_all_internships(
         active_filter = "" if (is_staff and include_inactive) else "AND COALESCE(is_active, TRUE) = TRUE"
         cur.execute(f"""
             SELECT *
-            FROM public.internships
+            FROM internships
             WHERE academic_year_id = %s
             {active_filter}
             ORDER BY posted_at DESC;
@@ -346,25 +346,28 @@ def create_internship(
                 c_uuid = str(uuid.UUID(req.company_id))
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid company_id.")
-            cur.execute("SELECT id, name FROM public.companies WHERE id = %s;", (c_uuid,))
+            cur.execute("SELECT id, name FROM companies WHERE id = %s;", (c_uuid,))
             c_row = cur.fetchone()
             if not c_row:
                 raise HTTPException(status_code=404, detail="Selected company not found.")
             comp_id = str(c_row["id"])
             comp_name = c_row["name"]
         else:
-            cur.execute("""
-                INSERT INTO public.companies (name, location, relationship_status)
-                VALUES (%s, %s, 'Active')
-                ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
-                RETURNING id;
-            """, (comp_name, req.location))
-            comp_id = str(cur.fetchone()["id"])
+            cur.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(%s) LIMIT 1;", (comp_name,))
+            existing_comp = cur.fetchone()
+            if existing_comp:
+                comp_id = str(existing_comp["id"])
+            else:
+                comp_id = str(uuid.uuid4())
+                cur.execute("""
+                    INSERT INTO companies (id, name, location, relationship_status)
+                    VALUES (%s, %s, %s, 'Active');
+                """, (comp_id, comp_name, req.location))
 
         new_id = str(uuid.uuid4())
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = to_utc_naive(datetime.datetime.now(datetime.timezone.utc))
         cur.execute("""
-            INSERT INTO public.internships (
+            INSERT INTO internships (
                 id, academic_year_id, company_id, company_name, role_title, description,
                 stipend, package_lpa, duration, mode, type, location, required_skills, deadline,
                 posted_at, min_tenth_pct, min_twelfth_or_diploma_pct, min_aggregate_pct,
@@ -377,18 +380,18 @@ def create_internship(
                 %s, %s, %s, %s,
                 %s, %s, %s, %s,
                 %s, %s, %s, %s
-            )
-            RETURNING *;
+            );
         """, (
             new_id, year["id"], comp_id, comp_name, req.role_title.strip(), req.description,
             req.stipend, req.package_lpa, req.duration, req.mode, req.type or "Internship",
-            req.location, skills_list, req.deadline or None, now,
+            req.location, to_json(skills_list), req.deadline or None, now,
             req.min_tenth_pct, req.min_twelfth_or_diploma_pct, min_agg,
-            max_atkt, [b.strip().upper() for b in (req.allowed_branches or []) if b.strip()],
-            req.allowed_study_years or [], bool(req.allow_dse),
-            req.allowed_batch_years or [], req.allow_higher_studies_override,
+            max_atkt, to_json([b.strip().upper() for b in (req.allowed_branches or []) if b.strip()]),
+            to_json(req.allowed_study_years or []), bool(req.allow_dse),
+            to_json(req.allowed_batch_years or []), req.allow_higher_studies_override,
             req.allow_startup_override, bool(req.is_active)
         ))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (new_id,))
         saved = cur.fetchone()
         log_audit(
             cur, year["id"], "internship", new_id, "CREATE_DRIVE",
@@ -419,7 +422,7 @@ def update_internship(
     )
 
     with get_db() as cur:
-        cur.execute("SELECT * FROM public.internships WHERE id = %s;", (i_id,))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (i_id,))
         existing = cur.fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Drive not found.")
@@ -437,7 +440,7 @@ def update_internship(
             raise HTTPException(status_code=400, detail=f"max_active_atkt cannot exceed global policy ({global_max_atkt}).")
 
         cur.execute("""
-            UPDATE public.internships
+            UPDATE internships
             SET company_name = %s,
                 role_title = %s,
                 description = %s,
@@ -460,18 +463,18 @@ def update_internship(
                 allow_higher_studies_override = %s,
                 allow_startup_override = %s,
                 is_active = %s
-            WHERE id = %s
-            RETURNING *;
+            WHERE id = %s;
         """, (
             req.company_name.strip(), req.role_title.strip(), req.description,
             req.stipend, req.package_lpa, req.duration, req.mode, req.type or "Internship",
-            req.location, skills_list, req.deadline or None,
+            req.location, to_json(skills_list), req.deadline or None,
             req.min_tenth_pct, req.min_twelfth_or_diploma_pct, min_agg, max_atkt,
-            [b.strip().upper() for b in (req.allowed_branches or []) if b.strip()],
-            req.allowed_study_years or [], bool(req.allow_dse), req.allowed_batch_years or [],
+            to_json([b.strip().upper() for b in (req.allowed_branches or []) if b.strip()]),
+            to_json(req.allowed_study_years or []), bool(req.allow_dse), to_json(req.allowed_batch_years or []),
             req.allow_higher_studies_override, req.allow_startup_override, bool(req.is_active),
             i_id,
         ))
+        cur.execute("SELECT * FROM internships WHERE id = %s;", (i_id,))
         updated = cur.fetchone()
 
     return {"status": "success", "data": format_job_dto(updated, None)}

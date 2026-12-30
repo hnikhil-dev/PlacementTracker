@@ -1,8 +1,9 @@
 import json
+import uuid
 import logging
 from typing import Any
 from fastapi import HTTPException
-from app.database import parse_skills, parse_int_list
+from app.database import parse_skills, parse_int_list, parse_json_col
 
 logger = logging.getLogger("placement-tracker.eligibility")
 
@@ -20,12 +21,13 @@ def log_audit(
 ):
     """Append an immutable audit log entry inside the active DB transaction."""
     cur.execute("""
-        INSERT INTO public.audit_logs (
-            academic_year_id, entity_type, entity_id, action,
+        INSERT INTO audit_logs (
+            id, academic_year_id, entity_type, entity_id, action,
             old_values, new_values, actor_id, reason
         )
-        VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s);
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
     """, (
+        str(uuid.uuid4()),
         academic_year_id,
         entity_type,
         entity_id,
@@ -40,15 +42,15 @@ def log_audit(
 def create_notification(cur, user_id: str, title: str, message: str, category: str = "General"):
     """Insert an in-app notification for a student inside the active DB transaction."""
     cur.execute("""
-        INSERT INTO public.notifications (user_id, title, message, category)
-        VALUES (%s, %s, %s, %s);
-    """, (str(user_id), title[:180], message, category[:40]))
+        INSERT INTO notifications (id, user_id, title, message, category)
+        VALUES (%s, %s, %s, %s, %s);
+    """, (str(uuid.uuid4()), str(user_id), title[:180], message, category[:40]))
 
 
 def get_active_academic_year(cur) -> dict:
     cur.execute("""
         SELECT id, label, start_date, end_date, is_active, created_at
-        FROM public.academic_years
+        FROM academic_years
         WHERE is_active = TRUE
         LIMIT 1;
     """)
@@ -64,7 +66,7 @@ def resolve_academic_year(cur, academic_year_id: str | None = None) -> dict:
         return get_active_academic_year(cur)
     cur.execute("""
         SELECT id, label, start_date, end_date, is_active, created_at
-        FROM public.academic_years
+        FROM academic_years
         WHERE id = %s;
     """, (str(academic_year_id),))
     row = cur.fetchone()
@@ -76,32 +78,30 @@ def resolve_academic_year(cur, academic_year_id: str | None = None) -> dict:
 
 def get_year_policy(cur, academic_year_id: str) -> dict:
     cur.execute("""
-        SELECT * FROM public.placement_policies
+        SELECT * FROM placement_policies
         WHERE academic_year_id = %s;
     """, (str(academic_year_id),))
     policy = cur.fetchone()
     if not policy:
         cur.execute("""
-            INSERT INTO public.placement_policies (academic_year_id)
-            VALUES (%s)
-            ON CONFLICT (academic_year_id) DO NOTHING
-            RETURNING *;
-        """, (str(academic_year_id),))
+            INSERT IGNORE INTO placement_policies (id, academic_year_id)
+            VALUES (%s, %s);
+        """, (str(uuid.uuid4()), str(academic_year_id)))
+        cur.execute("SELECT * FROM placement_policies WHERE academic_year_id = %s;", (str(academic_year_id),))
         policy = cur.fetchone()
-        if not policy:
-            cur.execute("SELECT * FROM public.placement_policies WHERE academic_year_id = %s;", (str(academic_year_id),))
-            policy = cur.fetchone()
-    return dict(policy)
+    res = dict(policy)
+    res["ranking_weights"] = parse_json_col(res.get("ranking_weights"), {})
+    return res
 
 
 def get_student_academic_record(cur, user_id: str, academic_year_id: str, lock_for_update: bool = False) -> dict | None:
-    lock_clause = "FOR UPDATE OF sar" if lock_for_update else ""
+    lock_clause = "FOR UPDATE" if lock_for_update else ""
     cur.execute(f"""
         SELECT sar.*,
                b.code AS branch_code,
                b.name AS branch_name
-        FROM public.student_academic_records sar
-        LEFT JOIN public.branches b ON b.id = sar.branch_id
+        FROM student_academic_records sar
+        LEFT JOIN branches b ON b.id = sar.branch_id
         WHERE sar.user_id = %s AND sar.academic_year_id = %s
         {lock_clause};
     """, (str(user_id), str(academic_year_id)))
@@ -121,13 +121,17 @@ def get_student_academic_record(cur, user_id: str, academic_year_id: str, lock_f
 
 def get_student_offers_count(cur, user_id: str, academic_year_id: str) -> int:
     cur.execute("""
-        SELECT COUNT(*) AS cnt
-        FROM public.applications a
-        JOIN public.internships i ON i.id = a.internship_id
+        SELECT COUNT(*) + (
+            SELECT COUNT(*) FROM placement_records
+            WHERE user_id = %s AND academic_year_id = %s AND application_id IS NULL
+              AND status IN ('Offered','Accepted','Joined')
+        ) AS cnt
+        FROM applications a
+        JOIN internships i ON i.id = a.internship_id
         WHERE a.user_id = %s
           AND i.academic_year_id = %s
           AND a.status = 'Offered';
-    """, (str(user_id), str(academic_year_id)))
+    """, (str(user_id), str(academic_year_id), str(user_id), str(academic_year_id)))
     return int(cur.fetchone()["cnt"] or 0)
 
 
@@ -142,7 +146,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
     # Check if any Interview & Grooming session has been scheduled in this academic year
     cur.execute("""
         SELECT EXISTS (
-            SELECT 1 FROM public.training_sessions
+            SELECT 1 FROM training_sessions
             WHERE academic_year_id = %s
               AND category = 'Interview & Grooming'
               AND status <> 'Cancelled'
@@ -153,7 +157,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
     # Fetch qualifying_pct for Post-Training Interview Test
     cur.execute("""
         SELECT assessment_type, qualifying_pct
-        FROM public.assessment_rubrics
+        FROM assessment_rubrics
         WHERE academic_year_id = %s;
     """, (str(academic_year_id),))
     rubrics = {r["assessment_type"]: float(r["qualifying_pct"]) for r in cur.fetchall()}
@@ -175,7 +179,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
                     PARTITION BY ar.user_id, ar.assessment_type
                     ORDER BY ar.conducted_on DESC, ar.created_at DESC
                 ) AS rn
-            FROM public.assessment_records ar
+            FROM assessment_records ar
             WHERE ar.academic_year_id = %s
             {user_filter}
         ),
@@ -186,7 +190,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
                 COUNT(CASE WHEN ar.assessment_type = 'Language & Soft-Skills' THEN 1 END) AS language_count,
                 COUNT(CASE WHEN ar.assessment_type = 'Aptitude Mock Test' THEN 1 END) AS aptitude_count,
                 COALESCE(ROUND(AVG(CASE WHEN ar.assessment_type = 'Aptitude Mock Test' THEN ar.percentage END), 2), 0) AS aptitude_avg
-            FROM public.assessment_records ar
+            FROM assessment_records ar
             WHERE ar.academic_year_id = %s
             {user_filter}
             GROUP BY ar.user_id
@@ -195,8 +199,8 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
             SELECT
                 te.user_id,
                 MAX(te.updated_at) AS completed_at
-            FROM public.training_enrollments te
-            JOIN public.training_sessions ts ON ts.id = te.session_id
+            FROM training_enrollments te
+            JOIN training_sessions ts ON ts.id = te.session_id
             WHERE ts.academic_year_id = %s
               AND ts.category = 'Interview & Grooming'
               AND te.attendance_status = 'Completed'
@@ -218,7 +222,7 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
             COALESCE(tc.aptitude_avg, 0) AS aptitude_avg,
             COALESCE(tc.aptitude_count, 0) AS aptitude_count,
             gc.completed_at AS grooming_completed_at
-        FROM public.users u
+        FROM users u
         LEFT JOIN ranked mock ON mock.user_id = u.id AND mock.assessment_type = 'Mock Interview' AND mock.rn = 1
         LEFT JOIN ranked post ON post.user_id = u.id AND post.assessment_type = 'Post-Training Interview Test' AND post.rn = 1
         LEFT JOIN ranked lang ON lang.user_id = u.id AND lang.assessment_type = 'Language & Soft-Skills' AND lang.rn = 1
@@ -252,8 +256,8 @@ def get_cohort_assessment_summaries(cur, academic_year_id: str, user_id: str | N
 
         # Check grooming rubric sub-score (< 60% of grooming max_marks)
         low_grooming_subscore = False
-        mock_params = row.get("mock_params") or {}
-        mock_rubric = row.get("mock_rubric") or []
+        mock_params = parse_json_col(row.get("mock_params"), {})
+        mock_rubric = parse_json_col(row.get("mock_rubric"), [])
         if isinstance(mock_params, dict) and "grooming" in mock_params:
             g_max = 25.0
             if isinstance(mock_rubric, list):
@@ -537,7 +541,7 @@ def evaluate_student_drive_eligibility(
     if allowed_years and int(student_record.get("study_year") or 0) not in allowed_years:
         soft_reasons.append(f"Study year ({student_record.get('study_year')}) not eligible for this drive.")
 
-    if internship.get("allow_dse") is False and student_record.get("is_dse"):
+    if internship.get("allow_dse") in (False, 0) and student_record.get("is_dse"):
         soft_reasons.append("Direct Second Year (DSE) students are excluded from this drive.")
 
     allowed_batches = parse_int_list(internship.get("allowed_batch_years"))

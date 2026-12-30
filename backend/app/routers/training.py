@@ -2,7 +2,7 @@ import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from app.database import get_db, parse_skills
+from app.database import get_db, parse_skills, to_json, parse_iso_dt_utc_naive
 from app.auth import require_admin, require_student
 from app.services.eligibility_service import (
     get_active_academic_year,
@@ -49,9 +49,9 @@ def _build_needs_matrix(cur, year_id: str, policy: dict) -> list[dict]:
     cur.execute("""
         SELECT sar.*, u.full_name, u.email, u.verified_skills,
                b.code AS branch_code, b.name AS branch_name
-        FROM public.student_academic_records sar
-        JOIN public.users u ON u.id = sar.user_id
-        LEFT JOIN public.branches b ON b.id = sar.branch_id
+        FROM student_academic_records sar
+        JOIN users u ON u.id = sar.user_id
+        LEFT JOIN branches b ON b.id = sar.branch_id
         WHERE sar.academic_year_id = %s
           AND u.role = 'student'
           AND sar.is_graduated = FALSE
@@ -115,11 +115,11 @@ def list_training_sessions(
             SELECT ts.*,
                    COUNT(te.id) AS enrolled_count,
                    COUNT(CASE WHEN te.attendance_status = 'Completed' THEN 1 END) AS completed_count
-            FROM public.training_sessions ts
-            LEFT JOIN public.training_enrollments te ON te.session_id = ts.id
+            FROM training_sessions ts
+            LEFT JOIN training_enrollments te ON te.session_id = ts.id
             WHERE ts.academic_year_id = %s
             GROUP BY ts.id
-            ORDER BY ts.schedule_datetime DESC NULLS LAST, ts.created_at DESC;
+            ORDER BY ts.schedule_datetime IS NULL ASC, ts.schedule_datetime DESC, ts.created_at DESC;
         """, (year["id"],))
         rows = cur.fetchall()
 
@@ -157,18 +157,17 @@ def create_training_session(req: TrainingSessionRequest, current_user: dict = De
         year = resolve_academic_year(cur, req.academic_year_id)
         new_id = str(uuid.uuid4())
         cur.execute("""
-            INSERT INTO public.training_sessions (
+            INSERT INTO training_sessions (
                 id, academic_year_id, title, category, trainer_name,
                 schedule_datetime, venue, description, target_branches, status
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
         """, (
             new_id, year["id"], req.title.strip(), req.category,
             (req.trainer_name or "").strip() or None,
-            req.schedule_datetime or None, (req.venue or "").strip() or None,
+            parse_iso_dt_utc_naive(req.schedule_datetime), (req.venue or "").strip() or None,
             (req.description or "").strip() or None,
-            [b.strip().upper() for b in req.target_branches if b.strip()],
+            to_json([b.strip().upper() for b in req.target_branches if b.strip()]),
             req.status,
         ))
 
@@ -185,21 +184,21 @@ def update_training_session(session_id: str, req: TrainingSessionRequest, curren
         raise HTTPException(status_code=400, detail="Invalid session_id.")
 
     with get_db() as cur:
-        cur.execute("""
-            UPDATE public.training_sessions
-            SET title = %s, category = %s, trainer_name = %s, schedule_datetime = %s,
-                venue = %s, description = %s, target_branches = %s, status = %s
-            WHERE id = %s
-            RETURNING id;
-        """, (
-            req.title.strip(), req.category, (req.trainer_name or "").strip() or None,
-            req.schedule_datetime or None, (req.venue or "").strip() or None,
-            (req.description or "").strip() or None,
-            [b.strip().upper() for b in req.target_branches if b.strip()],
-            req.status, s_id,
-        ))
+        cur.execute("SELECT id FROM training_sessions WHERE id = %s;", (s_id,))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Training session not found.")
+        cur.execute("""
+            UPDATE training_sessions
+            SET title = %s, category = %s, trainer_name = %s, schedule_datetime = %s,
+                venue = %s, description = %s, target_branches = %s, status = %s
+            WHERE id = %s;
+        """, (
+            req.title.strip(), req.category, (req.trainer_name or "").strip() or None,
+            parse_iso_dt_utc_naive(req.schedule_datetime), (req.venue or "").strip() or None,
+            (req.description or "").strip() or None,
+            to_json([b.strip().upper() for b in req.target_branches if b.strip()]),
+            req.status, s_id,
+        ))
 
     return {"status": "success", "message": "Training session updated."}
 
@@ -214,12 +213,12 @@ def list_session_enrollments(session_id: str, current_user: dict = Depends(requi
     with get_db() as cur:
         cur.execute("""
             SELECT te.*, u.full_name, u.email, b.code AS branch_code, sar.study_year
-            FROM public.training_enrollments te
-            JOIN public.training_sessions ts ON ts.id = te.session_id
-            JOIN public.users u ON u.id = te.user_id
-            LEFT JOIN public.student_academic_records sar
+            FROM training_enrollments te
+            JOIN training_sessions ts ON ts.id = te.session_id
+            JOIN users u ON u.id = te.user_id
+            LEFT JOIN student_academic_records sar
                 ON sar.user_id = te.user_id AND sar.academic_year_id = ts.academic_year_id
-            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            LEFT JOIN branches b ON b.id = sar.branch_id
             WHERE te.session_id = %s
             ORDER BY u.full_name ASC;
         """, (s_id,))
@@ -259,7 +258,7 @@ def enroll_students_in_session(
 
     enrolled = 0
     with get_db() as cur:
-        cur.execute("SELECT * FROM public.training_sessions WHERE id = %s;", (s_id,))
+        cur.execute("SELECT * FROM training_sessions WHERE id = %s;", (s_id,))
         sess = cur.fetchone()
         if not sess:
             raise HTTPException(status_code=404, detail="Training session not found.")
@@ -287,12 +286,10 @@ def enroll_students_in_session(
 
         for uid, src, reason in targets:
             cur.execute("""
-                INSERT INTO public.training_enrollments (session_id, user_id, assignment_source, trigger_reason)
-                VALUES (%s, %s, %s, %s)
-                ON CONFLICT (session_id, user_id) DO NOTHING
-                RETURNING id;
-            """, (s_id, uid, src, reason))
-            if cur.fetchone():
+                INSERT IGNORE INTO training_enrollments (id, session_id, user_id, assignment_source, trigger_reason)
+                VALUES (%s, %s, %s, %s, %s);
+            """, (str(uuid.uuid4()), s_id, uid, src, reason))
+            if cur.rowcount > 0:
                 enrolled += 1
                 create_notification(
                     cur,
@@ -319,17 +316,17 @@ def update_training_enrollment(
         raise HTTPException(status_code=400, detail="Invalid enrollment_id.")
 
     with get_db() as cur:
+        cur.execute("SELECT id FROM training_enrollments WHERE id = %s;", (e_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Training enrollment not found.")
         cur.execute("""
-            UPDATE public.training_enrollments
+            UPDATE training_enrollments
             SET attendance_status = %s,
                 completion_remarks = %s,
                 updated_at = NOW()
-            WHERE id = %s
-            RETURNING id, attendance_status;
+            WHERE id = %s;
         """, (req.attendance_status, (req.completion_remarks or "").strip() or None, e_id))
-        updated = cur.fetchone()
-    if not updated:
-        raise HTTPException(status_code=404, detail="Training enrollment not found.")
+        updated = {"id": e_id, "attendance_status": req.attendance_status}
 
     return {"status": "success", "data": {"id": str(updated["id"]), "attendance_status": updated["attendance_status"]}}
 
@@ -348,10 +345,10 @@ def get_my_training(current_user: dict = Depends(require_student)):
                    te.attendance_status, te.completion_remarks, te.updated_at,
                    ts.id AS session_id, ts.title, ts.category, ts.trainer_name,
                    ts.schedule_datetime, ts.venue, ts.description, ts.status AS session_status
-            FROM public.training_enrollments te
-            JOIN public.training_sessions ts ON ts.id = te.session_id
+            FROM training_enrollments te
+            JOIN training_sessions ts ON ts.id = te.session_id
             WHERE te.user_id = %s AND ts.academic_year_id = %s
-            ORDER BY ts.schedule_datetime DESC NULLS LAST;
+            ORDER BY ts.schedule_datetime IS NULL ASC, ts.schedule_datetime DESC;
         """, (current_user["id"], year["id"]))
         enrollments = cur.fetchall()
 

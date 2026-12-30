@@ -43,7 +43,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Archives & Builds
+# Archives, Uploads & Builds
+uploads/
 *.zip
 *.tar.gz
 *.rar

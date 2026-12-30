@@ -4,8 +4,6 @@ WORKDIR /app
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    libpq-dev \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -16,7 +14,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 # Copy backend, frontend, database schema, and configuration
 COPY backend/ ./backend/
 COPY public/ ./public/
-COPY supabase_setup.sql .
+COPY mysql_setup.sql .
 COPY .env.example .env.example
 
 ENV PORT=8080

@@ -1,13 +1,13 @@
-import csv
-import io
 import json
 import uuid
 import datetime
 import logging
+import math
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
-from app.database import get_db
+from app.database import get_db, parse_json_col
 from app.auth import get_current_user, require_admin, require_student
+from app.services.csv_import import read_import_csv
 from app.services.eligibility_service import (
     get_active_academic_year,
     resolve_academic_year,
@@ -55,11 +55,15 @@ class RecordAssessmentRequest(BaseModel):
 def _get_rubric(cur, year_id: str, assessment_type: str) -> dict | None:
     cur.execute("""
         SELECT id, academic_year_id, assessment_type, parameters, qualifying_pct
-        FROM public.assessment_rubrics
+        FROM assessment_rubrics
         WHERE academic_year_id = %s AND assessment_type = %s;
     """, (year_id, assessment_type))
     r = cur.fetchone()
-    return dict(r) if r else None
+    if not r:
+        return None
+    d = dict(r)
+    d["parameters"] = parse_json_col(d.get("parameters"), [])
+    return d
 
 
 def _evaluate_assessment_entry(
@@ -128,7 +132,7 @@ def get_rubrics(
         year = resolve_academic_year(cur, academic_year_id if is_staff else None)
         cur.execute("""
             SELECT id, academic_year_id, assessment_type, parameters, qualifying_pct
-            FROM public.assessment_rubrics
+            FROM assessment_rubrics
             WHERE academic_year_id = %s
             ORDER BY assessment_type ASC;
         """, (year["id"],))
@@ -141,7 +145,7 @@ def get_rubrics(
                 "id": str(r["id"]),
                 "academic_year_id": str(r["academic_year_id"]),
                 "assessment_type": r["assessment_type"],
-                "parameters": r["parameters"],
+                "parameters": parse_json_col(r.get("parameters"), []),
                 "qualifying_pct": float(r["qualifying_pct"]),
             }
             for r in rows
@@ -163,13 +167,17 @@ def update_rubric(req: UpdateRubricRequest, current_user: dict = Depends(require
     with get_db() as cur:
         year = resolve_academic_year(cur, req.academic_year_id)
         cur.execute("""
-            INSERT INTO public.assessment_rubrics (academic_year_id, assessment_type, parameters, qualifying_pct)
-            VALUES (%s, %s, %s::jsonb, %s)
-            ON CONFLICT (academic_year_id, assessment_type) DO UPDATE SET
-                parameters = EXCLUDED.parameters,
-                qualifying_pct = EXCLUDED.qualifying_pct
-            RETURNING id, assessment_type, parameters, qualifying_pct;
-        """, (year["id"], req.assessment_type, json.dumps(params_json), req.qualifying_pct))
+            INSERT INTO assessment_rubrics (id, academic_year_id, assessment_type, parameters, qualifying_pct)
+            VALUES (%s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                parameters = VALUES(parameters),
+                qualifying_pct = VALUES(qualifying_pct);
+        """, (str(uuid.uuid4()), year["id"], req.assessment_type, json.dumps(params_json), req.qualifying_pct))
+        cur.execute("""
+            SELECT id, assessment_type, parameters, qualifying_pct
+            FROM assessment_rubrics
+            WHERE academic_year_id = %s AND assessment_type = %s;
+        """, (year["id"], req.assessment_type))
         saved = cur.fetchone()
         log_audit(
             cur, year["id"], "assessment_rubric", str(saved["id"]), "UPDATE_RUBRIC",
@@ -182,7 +190,7 @@ def update_rubric(req: UpdateRubricRequest, current_user: dict = Depends(require
         "data": {
             "id": str(saved["id"]),
             "assessment_type": saved["assessment_type"],
-            "parameters": saved["parameters"],
+            "parameters": parse_json_col(saved.get("parameters"), []),
             "qualifying_pct": float(saved["qualifying_pct"]),
         },
     }
@@ -208,11 +216,11 @@ def list_assessments(
 
         cur.execute(f"""
             SELECT ar.*, u.full_name, u.email, b.code AS branch_code
-            FROM public.assessment_records ar
-            JOIN public.users u ON u.id = ar.user_id
-            LEFT JOIN public.student_academic_records sar
+            FROM assessment_records ar
+            JOIN users u ON u.id = ar.user_id
+            LEFT JOIN student_academic_records sar
                 ON sar.user_id = ar.user_id AND sar.academic_year_id = ar.academic_year_id
-            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            LEFT JOIN branches b ON b.id = sar.branch_id
             WHERE {' AND '.join(where)}
             ORDER BY ar.conducted_on DESC, ar.created_at DESC
             LIMIT 500;
@@ -231,8 +239,8 @@ def list_assessments(
                 "branch_code": r.get("branch_code") or "",
                 "assessment_type": r["assessment_type"],
                 "round_label": r.get("round_label") or "",
-                "parameter_scores": r.get("parameter_scores") or {},
-                "rubric_snapshot": r.get("rubric_snapshot") or [],
+                "parameter_scores": parse_json_col(r.get("parameter_scores"), {}),
+                "rubric_snapshot": parse_json_col(r.get("rubric_snapshot"), []),
                 "score_obtained": float(r["score_obtained"]),
                 "max_score": float(r["max_score"]),
                 "percentage": float(r["percentage"]),
@@ -258,7 +266,7 @@ def record_assessment(req: RecordAssessmentRequest, current_user: dict = Depends
         year = resolve_academic_year(cur, req.academic_year_id)
         policy = get_year_policy(cur, year["id"])
 
-        cur.execute("SELECT id FROM public.users WHERE id = %s AND role = 'student';", (u_id,))
+        cur.execute("SELECT id FROM users WHERE id = %s AND role = 'student';", (u_id,))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Student not found.")
 
@@ -270,18 +278,18 @@ def record_assessment(req: RecordAssessmentRequest, current_user: dict = Depends
         new_id = str(uuid.uuid4())
         cond_date = req.conducted_on or datetime.date.today().isoformat()
         cur.execute("""
-            INSERT INTO public.assessment_records (
+            INSERT INTO assessment_records (
                 id, academic_year_id, user_id, assessment_type, round_label,
                 parameter_scores, rubric_snapshot, score_obtained, max_score,
                 passed, remarks, conducted_on, recorded_by
             )
-            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s)
-            RETURNING id, percentage, passed;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
         """, (
             new_id, year["id"], u_id, req.assessment_type, (req.round_label or "").strip() or None,
             json.dumps(clean_params), json.dumps(rubric_snap), obt, max_s,
             passed, (req.remarks or "").strip() or None, cond_date, str(current_user["id"])
         ))
+        cur.execute("SELECT id, percentage, passed FROM assessment_records WHERE id = %s;", (new_id,))
         saved = cur.fetchone()
 
     return {
@@ -306,32 +314,14 @@ async def import_assessments_csv(
     Two-phase CSV validation & all-or-nothing commit for offline assessment scores (Loophole 3.1).
     Headers: email, assessment_type, round_label, score_obtained, max_score, conducted_on, remarks
     """
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
-    if len(content) > 2 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="CSV file exceeds maximum size of 2 MB.")
-    try:
-        text = content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = content.decode("latin-1")
-
-    reader = csv.DictReader(io.StringIO(text))
-    rows_raw = list(reader)
-    if not rows_raw:
-        raise HTTPException(status_code=400, detail="CSV contains no data rows.")
-    if len(rows_raw) > 5000:
-        raise HTTPException(status_code=400, detail="CSV exceeds maximum 5,000 rows per import.")
-
-    errors = []
+    rows, errors = await read_import_csv(file, {"email", "assessment_type", "score_obtained"})
     prepared = []
 
     with get_db() as cur:
         year = resolve_academic_year(cur, academic_year_id)
         policy = get_year_policy(cur, year["id"])
 
-        for idx, raw in enumerate(rows_raw, start=2):
-            row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
+        for idx, row in rows:
             email = row.get("email", "").lower()
             a_type = row.get("assessment_type", "")
             if not email:
@@ -343,9 +333,9 @@ async def import_assessments_csv(
 
             cur.execute("""
                 SELECT u.id
-                FROM public.users u
-                JOIN public.student_academic_records sar ON sar.user_id = u.id AND sar.academic_year_id = %s
-                WHERE lower(u.email) = %s AND u.role = 'student';
+                FROM users u
+                JOIN student_academic_records sar ON sar.user_id = u.id AND sar.academic_year_id = %s
+                WHERE LOWER(u.email) = %s AND u.role = 'student';
             """, (year["id"], email))
             stu = cur.fetchone()
             if not stu:
@@ -355,6 +345,8 @@ async def import_assessments_csv(
             try:
                 obt = float(row.get("score_obtained") or "")
                 max_s = float(row.get("max_score") or 100.0)
+                if not math.isfinite(obt) or not math.isfinite(max_s):
+                    raise ValueError("Scores must be finite numbers.")
                 obt_v, max_v, passed_v, rub_snap, clean_p = _evaluate_assessment_entry(
                     cur, year["id"], policy, a_type, None, obt, max_s
                 )
@@ -365,7 +357,11 @@ async def import_assessments_csv(
                 errors.append({"row_number": idx, "email": email, "error_message": f"Invalid number: {ve}"})
                 continue
 
-            cond_on = row.get("conducted_on") or datetime.date.today().isoformat()
+            try:
+                cond_on = datetime.date.fromisoformat(row["conducted_on"]) if row.get("conducted_on") else datetime.date.today()
+            except ValueError:
+                errors.append({"row_number": idx, "email": email, "error_message": "Use YYYY-MM-DD for the assessment date."})
+                continue
             prepared.append({
                 "user_id": str(stu["id"]),
                 "assessment_type": a_type,
@@ -384,19 +380,20 @@ async def import_assessments_csv(
                 status_code=400,
                 detail={
                     "message": f"CSV validation failed on {len(errors)} row(s). No records were committed.",
-                    "errors": errors,
+                    "errors": sorted(errors, key=lambda error: error["row_number"]),
                 },
             )
 
         for item in prepared:
             cur.execute("""
-                INSERT INTO public.assessment_records (
-                    academic_year_id, user_id, assessment_type, round_label,
+                INSERT INTO assessment_records (
+                    id, academic_year_id, user_id, assessment_type, round_label,
                     parameter_scores, rubric_snapshot, score_obtained, max_score,
                     passed, remarks, conducted_on, recorded_by
                 )
-                VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s);
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
             """, (
+                str(uuid.uuid4()),
                 year["id"], item["user_id"], item["assessment_type"], item["round_label"],
                 json.dumps(item["parameter_scores"]), json.dumps(item["rubric_snapshot"]),
                 item["score_obtained"], item["max_score"], item["passed"],
@@ -414,7 +411,7 @@ def get_my_assessments(current_user: dict = Depends(require_student)):
         cur.execute("""
             SELECT id, assessment_type, round_label, parameter_scores, rubric_snapshot,
                    score_obtained, max_score, percentage, passed, remarks, conducted_on, created_at
-            FROM public.assessment_records
+            FROM assessment_records
             WHERE user_id = %s AND academic_year_id = %s
             ORDER BY conducted_on DESC, created_at DESC;
         """, (current_user["id"], year["id"]))
@@ -429,8 +426,8 @@ def get_my_assessments(current_user: dict = Depends(require_student)):
                 "id": str(r["id"]),
                 "assessment_type": r["assessment_type"],
                 "round_label": r.get("round_label") or "",
-                "parameter_scores": r.get("parameter_scores") or {},
-                "rubric_snapshot": r.get("rubric_snapshot") or [],
+                "parameter_scores": parse_json_col(r.get("parameter_scores"), {}),
+                "rubric_snapshot": parse_json_col(r.get("rubric_snapshot"), []),
                 "score_obtained": float(r["score_obtained"]),
                 "max_score": float(r["max_score"]),
                 "percentage": float(r["percentage"]),

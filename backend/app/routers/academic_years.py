@@ -2,7 +2,7 @@ import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from app.database import get_db
+from app.database import get_db, in_placeholders, parse_skills, to_json
 from app.auth import get_current_user, require_admin, require_admin_or_exam
 from app.init_db import ensure_year_defaults
 from app.services.eligibility_service import log_audit
@@ -42,9 +42,9 @@ def list_academic_years(current_user: dict = Depends(require_admin_or_exam)):
                 COUNT(CASE WHEN sar.verification_status = 'Verified' THEN 1 END) AS verified_count,
                 COUNT(CASE WHEN sar.verification_status = 'Pending' THEN 1 END) AS pending_count,
                 COUNT(CASE WHEN sar.verification_status = 'Rejected' THEN 1 END) AS rejected_count,
-                (SELECT COUNT(*) FROM public.internships i WHERE i.academic_year_id = ay.id) AS drives_count
-            FROM public.academic_years ay
-            LEFT JOIN public.student_academic_records sar ON sar.academic_year_id = ay.id
+                (SELECT COUNT(*) FROM internships i WHERE i.academic_year_id = ay.id) AS drives_count
+            FROM academic_years ay
+            LEFT JOIN student_academic_records sar ON sar.academic_year_id = ay.id
             GROUP BY ay.id
             ORDER BY ay.is_active DESC, ay.label DESC;
         """)
@@ -73,7 +73,7 @@ def get_active_year_public(current_user: dict = Depends(get_current_user)):
     with get_db() as cur:
         cur.execute("""
             SELECT id, label, start_date, end_date, is_active
-            FROM public.academic_years
+            FROM academic_years
             WHERE is_active = TRUE
             LIMIT 1;
         """)
@@ -100,18 +100,18 @@ def create_academic_year(req: CreateAcademicYearRequest, current_user: dict = De
 
     new_id = str(uuid.uuid4())
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.academic_years WHERE lower(label) = lower(%s);", (label,))
+        cur.execute("SELECT id FROM academic_years WHERE LOWER(label) = LOWER(%s);", (label,))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail=f"Academic year '{label}' already exists.")
 
         if req.is_active:
-            cur.execute("UPDATE public.academic_years SET is_active = FALSE WHERE is_active = TRUE;")
+            cur.execute("UPDATE academic_years SET is_active = FALSE WHERE is_active = TRUE;")
 
         cur.execute("""
-            INSERT INTO public.academic_years (id, label, start_date, end_date, is_active)
-            VALUES (%s, %s, %s, %s, %s)
-            RETURNING id, label, start_date, end_date, is_active, created_at;
+            INSERT INTO academic_years (id, label, start_date, end_date, is_active)
+            VALUES (%s, %s, %s, %s, %s);
         """, (new_id, label, req.start_date or None, req.end_date or None, req.is_active))
+        cur.execute("SELECT id, label, start_date, end_date, is_active, created_at FROM academic_years WHERE id = %s;", (new_id,))
         created = cur.fetchone()
         ensure_year_defaults(cur, new_id)
 
@@ -140,13 +140,13 @@ def activate_academic_year(year_id: str, current_user: dict = Depends(require_ad
         raise HTTPException(status_code=400, detail="Invalid academic year ID.")
 
     with get_db() as cur:
-        cur.execute("SELECT id, label FROM public.academic_years WHERE id = %s;", (y_id,))
+        cur.execute("SELECT id, label FROM academic_years WHERE id = %s;", (y_id,))
         target = cur.fetchone()
         if not target:
             raise HTTPException(status_code=404, detail="Academic year not found.")
 
-        cur.execute("UPDATE public.academic_years SET is_active = FALSE WHERE is_active = TRUE;")
-        cur.execute("UPDATE public.academic_years SET is_active = TRUE WHERE id = %s;", (y_id,))
+        cur.execute("UPDATE academic_years SET is_active = FALSE WHERE is_active = TRUE;")
+        cur.execute("UPDATE academic_years SET is_active = TRUE WHERE id = %s;", (y_id,))
         log_audit(
             cur, y_id, "academic_year", y_id, "ACTIVATE_YEAR",
             None, {"label": target["label"], "is_active": True}, str(current_user["id"])
@@ -181,7 +181,7 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
 
     with get_db() as cur:
         for yid in (src_id, tgt_id):
-            cur.execute("SELECT id FROM public.academic_years WHERE id = %s;", (yid,))
+            cur.execute("SELECT id FROM academic_years WHERE id = %s;", (yid,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail=f"Academic year {yid} not found.")
 
@@ -193,12 +193,12 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
             where_parts.append("sar.branch_id = %s")
             params.append(req.branch_id)
         if req.study_years:
-            where_parts.append("sar.study_year = ANY(%s)")
-            params.append(req.study_years)
+            where_parts.append(f"sar.study_year IN ({in_placeholders(req.study_years)})")
+            params.extend(req.study_years)
 
         cur.execute(f"""
             SELECT sar.*
-            FROM public.student_academic_records sar
+            FROM student_academic_records sar
             WHERE {' AND '.join(where_parts)};
         """, tuple(params))
         records = cur.fetchall()
@@ -209,7 +209,7 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
 
             # Check if already present in target year
             cur.execute("""
-                SELECT id FROM public.student_academic_records
+                SELECT id FROM student_academic_records
                 WHERE user_id = %s AND academic_year_id = %s;
             """, (uid, tgt_id))
             if cur.fetchone():
@@ -219,7 +219,7 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
             if study_yr == 4:
                 if req.fourth_year_mode == "graduated":
                     cur.execute("""
-                        UPDATE public.student_academic_records
+                        UPDATE student_academic_records
                         SET is_graduated = TRUE, updated_at = NOW()
                         WHERE id = %s;
                     """, (str(rec["id"]),))
@@ -234,8 +234,8 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
                 promoted += 1
 
             cur.execute("""
-                INSERT INTO public.student_academic_records (
-                    user_id, academic_year_id, branch_id, study_year, is_dse,
+                INSERT INTO student_academic_records (
+                    id, user_id, academic_year_id, branch_id, study_year, is_dse,
                     batch_year, roll_number, tenth_pct, twelfth_pct, diploma_pct,
                     aggregate_pct, cgpa, active_atkt_count,
                     verification_status, marks_locked,
@@ -243,7 +243,7 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
                     english_gradation, expected_companies, expected_locations, expected_package_lpa
                 )
                 VALUES (
-                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s,
                     'Pending', FALSE,
@@ -251,12 +251,12 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
                     %s, %s, %s, %s
                 );
             """, (
-                uid, tgt_id, rec["branch_id"], next_year, bool(rec["is_dse"]),
+                str(uuid.uuid4()), uid, tgt_id, rec["branch_id"], next_year, bool(rec["is_dse"]),
                 rec["batch_year"], rec.get("roll_number"), rec["tenth_pct"], rec["twelfth_pct"],
                 rec["diploma_pct"], rec["aggregate_pct"], rec["cgpa"], rec["active_atkt_count"],
                 rec.get("career_preference") or "Placement", bool(rec.get("is_already_employed")),
-                rec.get("english_gradation"), rec.get("expected_companies") or [],
-                rec.get("expected_locations") or [], rec.get("expected_package_lpa"),
+                rec.get("english_gradation"), to_json(parse_skills(rec.get("expected_companies"))),
+                to_json(parse_skills(rec.get("expected_locations"))), rec.get("expected_package_lpa"),
             ))
 
         log_audit(
@@ -281,9 +281,9 @@ def promote_cohort(req: PromoteCohortRequest, current_user: dict = Depends(requi
 def list_branches(include_inactive: bool = False):
     with get_db() as cur:
         if include_inactive:
-            cur.execute("SELECT id, code, name, is_active, created_at FROM public.branches ORDER BY code ASC;")
+            cur.execute("SELECT id, code, name, is_active, created_at FROM branches ORDER BY code ASC;")
         else:
-            cur.execute("SELECT id, code, name, is_active, created_at FROM public.branches WHERE is_active = TRUE ORDER BY code ASC;")
+            cur.execute("SELECT id, code, name, is_active, created_at FROM branches WHERE is_active = TRUE ORDER BY code ASC;")
         rows = cur.fetchall()
     return {
         "status": "success",
@@ -308,16 +308,15 @@ def create_branch(req: BranchRequest, current_user: dict = Depends(require_admin
 
     new_id = str(uuid.uuid4())
     with get_db() as cur:
-        cur.execute("SELECT id FROM public.branches WHERE upper(code) = %s OR lower(name) = lower(%s);", (code, name))
+        cur.execute("SELECT id FROM branches WHERE UPPER(code) = %s OR LOWER(name) = LOWER(%s);", (code, name))
         if cur.fetchone():
             raise HTTPException(status_code=400, detail="Branch code or name already exists.")
 
         cur.execute("""
-            INSERT INTO public.branches (id, code, name, is_active)
-            VALUES (%s, %s, %s, %s)
-            RETURNING id, code, name, is_active;
+            INSERT INTO branches (id, code, name, is_active)
+            VALUES (%s, %s, %s, %s);
         """, (new_id, code, name, req.is_active))
-        b = cur.fetchone()
+        b = {"id": new_id, "code": code, "name": name, "is_active": req.is_active}
 
     return {"status": "success", "data": {"id": str(b["id"]), "code": b["code"], "name": b["name"], "is_active": bool(b["is_active"])}}
 
@@ -330,13 +329,14 @@ def update_branch(branch_id: str, req: BranchRequest, current_user: dict = Depen
         raise HTTPException(status_code=400, detail="Invalid branch ID.")
 
     with get_db() as cur:
+        cur.execute("SELECT id FROM branches WHERE id = %s;", (b_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Branch not found.")
         cur.execute("""
-            UPDATE public.branches
+            UPDATE branches
             SET code = %s, name = %s, is_active = %s
-            WHERE id = %s
-            RETURNING id, code, name, is_active;
+            WHERE id = %s;
         """, (req.code.strip().upper(), req.name.strip(), req.is_active, b_id))
+        cur.execute("SELECT id, code, name, is_active FROM branches WHERE id = %s;", (b_id,))
         b = cur.fetchone()
-    if not b:
-        raise HTTPException(status_code=404, detail="Branch not found.")
     return {"status": "success", "data": {"id": str(b["id"]), "code": b["code"], "name": b["name"], "is_active": bool(b["is_active"])}}

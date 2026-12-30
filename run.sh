@@ -3,7 +3,7 @@ set -e
 
 echo "======================================================="
 echo "   Starting Smart Placement Tracker Application"
-echo "   Tech Stack: Python FastAPI + Supabase PostgreSQL"
+echo "   Tech Stack: Python FastAPI + Local MySQL"
 echo "======================================================="
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -15,7 +15,7 @@ if [ ! -f .env ]; then
     if [ -f .env.example ]; then
         echo "[INFO] Copying .env.example to .env as starting template..."
         cp .env.example .env
-        echo "[IMPORTANT] Please check .env and add your Supabase credentials."
+        echo "[IMPORTANT] Please check .env and set your local MySQL credentials."
     fi
     echo ""
 fi

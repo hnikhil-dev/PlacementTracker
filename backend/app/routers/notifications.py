@@ -16,7 +16,7 @@ def get_my_notifications(
     with get_db() as cur:
         cur.execute("""
             SELECT id, title, message, category, is_read, created_at
-            FROM public.notifications
+            FROM notifications
             WHERE user_id = %s
             ORDER BY created_at DESC
             LIMIT %s;
@@ -25,7 +25,7 @@ def get_my_notifications(
 
         cur.execute("""
             SELECT COUNT(*) AS cnt
-            FROM public.notifications
+            FROM notifications
             WHERE user_id = %s AND is_read = FALSE;
         """, (current_user["id"],))
         unread = int(cur.fetchone()["cnt"] or 0)
@@ -51,7 +51,7 @@ def get_my_notifications(
 def mark_all_read(current_user: dict = Depends(get_current_user)):
     with get_db() as cur:
         cur.execute("""
-            UPDATE public.notifications
+            UPDATE notifications
             SET is_read = TRUE
             WHERE user_id = %s AND is_read = FALSE;
         """, (current_user["id"],))
@@ -66,12 +66,12 @@ def mark_one_read(notif_id: str, current_user: dict = Depends(get_current_user))
         raise HTTPException(status_code=400, detail="Invalid notification ID.")
 
     with get_db() as cur:
-        cur.execute("""
-            UPDATE public.notifications
-            SET is_read = TRUE
-            WHERE id = %s AND user_id = %s
-            RETURNING id;
-        """, (n_id, current_user["id"]))
+        cur.execute("SELECT id FROM notifications WHERE id = %s AND user_id = %s;", (n_id, current_user["id"]))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Notification not found.")
+        cur.execute("""
+            UPDATE notifications
+            SET is_read = TRUE
+            WHERE id = %s AND user_id = %s;
+        """, (n_id, current_user["id"]))
     return {"status": "success"}

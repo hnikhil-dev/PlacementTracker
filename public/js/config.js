@@ -106,7 +106,11 @@ async function downloadAuthenticatedFile(url, defaultFilename = 'download') {
     const blob = await res.blob();
     const disp = res.headers.get('Content-Disposition') || '';
     const match = disp.match(/filename="?([^"]+)"?/i);
-    const filename = match ? match[1] : defaultFilename;
+    let filename = match ? match[1] : defaultFilename;
+    const encoded = disp.match(/(?:^|;)\s*filename\*=UTF-8''([^;]+)/i);
+    if (encoded) {
+        try { filename = decodeURIComponent(encoded[1].trim()); } catch (_) {}
+    }
 
     const blobUrl = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -143,7 +147,7 @@ function checkMustChangePassword() {
     modal.innerHTML = `
         <div class="modal-content" style="max-width:440px;">
             <h3 style="margin-bottom:8px;color:var(--danger-text);"><i class="fas fa-key"></i> Password Change Required</h3>
-            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:14px;">
+            <p style="font-size:var(--type-secondary);color:var(--text-muted);margin-bottom:14px;">
                 You are signed in with a default or temporary password. Please set a new secure password to continue.
             </p>
             <form id="forcePwForm">
@@ -156,7 +160,7 @@ function checkMustChangePassword() {
                     <input type="password" id="fpNew" class="form-input" minlength="6" required>
                 </div>
                 <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Update Password</button>
-                <p id="fpMsg" style="font-size:0.82rem;color:var(--danger-text);margin-top:8px;"></p>
+                <p id="fpMsg" style="font-size:var(--type-secondary);color:var(--danger-text);margin-top:8px;"></p>
             </form>
         </div>
     `;
@@ -186,3 +190,110 @@ function checkMustChangePassword() {
         }
     });
 }
+
+/* Keep the option list inside narrow viewports while preserving the original select. */
+function bindMobileSelectPicker() {
+    if (typeof HTMLDialogElement === 'undefined' || !HTMLDialogElement.prototype.showModal) return;
+
+    const narrowScreen = window.matchMedia('(max-width: 47.999rem)');
+    const selectSelector = 'select:not([multiple]):is(:not([size]), [size="1"])';
+    const picker = document.createElement('dialog');
+    picker.className = 'mobile-select-picker';
+    picker.setAttribute('aria-label', 'Choose an option');
+    picker.innerHTML = '<div class="mobile-select-header"><strong></strong><button type="button" class="btn btn-outline">Cancel</button></div><div class="mobile-select-options"></div>';
+
+    let currentSelect;
+    const heading = picker.querySelector('strong');
+    const options = picker.querySelector('.mobile-select-options');
+    picker.querySelector('button').addEventListener('click', () => picker.close());
+    picker.addEventListener('click', event => {
+        if (event.target === picker) picker.close();
+    });
+    picker.addEventListener('keydown', event => {
+        if (event.key === 'Escape') event.stopPropagation();
+    });
+    options.addEventListener('keydown', event => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const buttons = [...options.querySelectorAll('button:not(:disabled)')];
+        const active = buttons.indexOf(document.activeElement);
+        if (active === -1) return;
+        event.preventDefault();
+        const next = {
+            ArrowDown: Math.min(active + 1, buttons.length - 1),
+            ArrowUp: Math.max(active - 1, 0),
+            Home: 0,
+            End: buttons.length - 1,
+        };
+        buttons[next[event.key]].focus();
+    });
+    picker.addEventListener('close', () => {
+        currentSelect?.focus({ preventScroll: true });
+        currentSelect = null;
+        options.replaceChildren();
+    });
+    narrowScreen.addEventListener('change', event => {
+        if (!event.matches && picker.open) picker.close();
+    });
+
+    function eligibleSelect(target) {
+        if (!narrowScreen.matches || !(target instanceof Element)) return null;
+        const select = target.closest(selectSelector);
+        return select && !select.matches(':disabled') && select.options.length ? select : null;
+    }
+
+    function open(select) {
+        if (picker.open) return;
+        currentSelect = select;
+        const fieldLabel = select.labels?.[0];
+        const labelText = fieldLabel?.cloneNode(true);
+        labelText?.querySelectorAll('select').forEach(control => control.remove());
+        const title = select.getAttribute('aria-label') || labelText?.textContent.trim() || 'Choose an option';
+        heading.textContent = title;
+        picker.setAttribute('aria-label', title);
+
+        const choices = [...select.options].flatMap((option, index) => {
+            if (option.hidden || option.parentElement.hidden) return [];
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = option.label;
+            button.className = 'mobile-select-option';
+            button.disabled = option.disabled || Boolean(option.closest('optgroup:disabled'));
+            if (option.selected) button.setAttribute('aria-current', 'true');
+            button.addEventListener('click', () => {
+                const changed = select.selectedIndex !== index;
+                picker.close();
+                if (!changed) return;
+                select.selectedIndex = index;
+                select.dispatchEvent(new Event('input', { bubbles: true }));
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            return [button];
+        });
+        options.replaceChildren(...choices);
+        if (!picker.isConnected) document.body.appendChild(picker);
+        picker.showModal();
+        const selected = options.querySelector('[aria-current]:not(:disabled)');
+        (selected || options.querySelector('button:not(:disabled)'))?.focus();
+    }
+
+    // Prevent the browser from opening its native list on mouse-down.
+    document.addEventListener('mousedown', event => {
+        const select = eligibleSelect(event.target);
+        if (select && event.button === 0) event.preventDefault();
+    });
+    document.addEventListener('click', event => {
+        const select = eligibleSelect(event.target);
+        if (!select) return;
+        event.preventDefault();
+        open(select);
+    });
+    document.addEventListener('keydown', event => {
+        const select = eligibleSelect(event.target);
+        if (!select || !(event.key === ' ' || event.key === 'Enter' || event.key === 'F4' ||
+                         (event.altKey && event.key === 'ArrowDown'))) return;
+        event.preventDefault();
+        open(select);
+    });
+}
+
+bindMobileSelectPicker();

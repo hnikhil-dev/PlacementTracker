@@ -109,7 +109,7 @@ def _base_drive(**overrides):
         "min_twelfth_or_diploma_pct": 60.0,
         "min_aggregate_pct": 60.0,
         "max_active_atkt": 0,
-        "allowed_branches": ["COMP", "IT"],
+        "allowed_branches": ["COMP", "CS(IoT)"],
         "allowed_study_years": [4],
         "allow_dse": True,
         "allowed_batch_years": [2027],

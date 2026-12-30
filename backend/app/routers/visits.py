@@ -3,7 +3,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from app.database import get_db, parse_skills, parse_int_list
+from app.database import get_db, parse_skills, parse_int_list, to_json, parse_iso_dt_utc_naive
 from app.auth import get_current_user, require_admin, require_student
 from app.services.eligibility_service import (
     get_active_academic_year,
@@ -53,8 +53,8 @@ def list_visits(
         cur.execute("""
             SELECT iv.*,
                    COUNT(CASE WHEN vr.rsvp_status = 'Registered' THEN 1 END) AS registered_count
-            FROM public.industrial_visits iv
-            LEFT JOIN public.visit_registrations vr ON vr.visit_id = iv.id
+            FROM industrial_visits iv
+            LEFT JOIN visit_registrations vr ON vr.visit_id = iv.id
             WHERE iv.academic_year_id = %s
             GROUP BY iv.id
             ORDER BY iv.visit_date DESC;
@@ -65,7 +65,7 @@ def list_visits(
         if current_user.get("role") == "student":
             cur.execute("""
                 SELECT visit_id, rsvp_status, attendance_status, feedback
-                FROM public.visit_registrations
+                FROM visit_registrations
                 WHERE user_id = %s;
             """, (current_user["id"],))
             for r in cur.fetchall():
@@ -114,7 +114,7 @@ def create_visit(req: VisitRequest, current_user: dict = Depends(require_admin))
         comp_name = req.company_name.strip()
         if req.company_id:
             c_uuid = str(uuid.UUID(req.company_id))
-            cur.execute("SELECT id, name FROM public.companies WHERE id = %s;", (c_uuid,))
+            cur.execute("SELECT id, name FROM companies WHERE id = %s;", (c_uuid,))
             c = cur.fetchone()
             if c:
                 comp_id = str(c["id"])
@@ -122,20 +122,19 @@ def create_visit(req: VisitRequest, current_user: dict = Depends(require_admin))
 
         new_id = str(uuid.uuid4())
         cur.execute("""
-            INSERT INTO public.industrial_visits (
+            INSERT INTO industrial_visits (
                 id, academic_year_id, company_name, company_id, industry_domain,
                 visit_date, rsvp_deadline, venue, coordinator_name,
                 target_branches, target_study_years, max_capacity,
                 itinerary, post_visit_report, status
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id;
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
         """, (
             new_id, year["id"], comp_name, comp_id, (req.industry_domain or "").strip() or None,
-            req.visit_date, req.rsvp_deadline or None, req.venue.strip(),
+            parse_iso_dt_utc_naive(req.visit_date), parse_iso_dt_utc_naive(req.rsvp_deadline), req.venue.strip(),
             (req.coordinator_name or "").strip() or None,
-            [b.strip().upper() for b in req.target_branches if b.strip()],
-            req.target_study_years, req.max_capacity,
+            to_json([b.strip().upper() for b in req.target_branches if b.strip()]),
+            to_json(req.target_study_years), req.max_capacity,
             (req.itinerary or "").strip() or None,
             (req.post_visit_report or "").strip() or None,
             req.status,
@@ -154,34 +153,35 @@ def update_visit(visit_id: str, req: VisitRequest, current_user: dict = Depends(
         raise HTTPException(status_code=400, detail="Invalid visit_id.")
 
     with get_db() as cur:
+        cur.execute("SELECT id FROM industrial_visits WHERE id = %s;", (v_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Industrial visit not found.")
+
         comp_id = req.company_id
         comp_name = req.company_name.strip()
         if comp_id:
-            cur.execute("SELECT name FROM public.companies WHERE id = %s;", (comp_id,))
+            cur.execute("SELECT name FROM companies WHERE id = %s;", (comp_id,))
             c = cur.fetchone()
             if c:
                 comp_name = c["name"]
 
         cur.execute("""
-            UPDATE public.industrial_visits
+            UPDATE industrial_visits
             SET company_name = %s, company_id = %s, industry_domain = %s,
                 visit_date = %s, rsvp_deadline = %s, venue = %s, coordinator_name = %s,
                 target_branches = %s, target_study_years = %s, max_capacity = %s,
                 itinerary = %s, post_visit_report = %s, status = %s
-            WHERE id = %s
-            RETURNING id;
+            WHERE id = %s;
         """, (
             comp_name, comp_id, (req.industry_domain or "").strip() or None,
-            req.visit_date, req.rsvp_deadline or None, req.venue.strip(),
+            parse_iso_dt_utc_naive(req.visit_date), parse_iso_dt_utc_naive(req.rsvp_deadline), req.venue.strip(),
             (req.coordinator_name or "").strip() or None,
-            [b.strip().upper() for b in req.target_branches if b.strip()],
-            req.target_study_years, req.max_capacity,
+            to_json([b.strip().upper() for b in req.target_branches if b.strip()]),
+            to_json(req.target_study_years), req.max_capacity,
             (req.itinerary or "").strip() or None,
             (req.post_visit_report or "").strip() or None,
             req.status, v_id,
         ))
-        if not cur.fetchone():
-            raise HTTPException(status_code=404, detail="Industrial visit not found.")
 
     return {"status": "success", "message": "Industrial visit updated."}
 
@@ -196,7 +196,7 @@ def rsvp_visit(visit_id: str, current_user: dict = Depends(require_student)):
 
     now = datetime.datetime.now(datetime.timezone.utc)
     with get_db() as cur:
-        cur.execute("SELECT * FROM public.industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
+        cur.execute("SELECT * FROM industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
         visit = cur.fetchone()
         if not visit:
             raise HTTPException(status_code=404, detail="Industrial visit not found.")
@@ -225,7 +225,7 @@ def rsvp_visit(visit_id: str, current_user: dict = Depends(require_student)):
 
         # Check existing registration
         cur.execute("""
-            SELECT id, rsvp_status FROM public.visit_registrations
+            SELECT id, rsvp_status FROM visit_registrations
             WHERE visit_id = %s AND user_id = %s;
         """, (v_id, current_user["id"]))
         existing = cur.fetchone()
@@ -236,7 +236,7 @@ def rsvp_visit(visit_id: str, current_user: dict = Depends(require_student)):
         max_cap = visit.get("max_capacity")
         if max_cap is not None:
             cur.execute("""
-                SELECT COUNT(*) AS cnt FROM public.visit_registrations
+                SELECT COUNT(*) AS cnt FROM visit_registrations
                 WHERE visit_id = %s AND rsvp_status = 'Registered';
             """, (v_id,))
             reg_cnt = int(cur.fetchone()["cnt"] or 0)
@@ -244,12 +244,12 @@ def rsvp_visit(visit_id: str, current_user: dict = Depends(require_student)):
                 raise HTTPException(status_code=400, detail="Industrial visit capacity is full.")
 
         cur.execute("""
-            INSERT INTO public.visit_registrations (visit_id, user_id, rsvp_status)
-            VALUES (%s, %s, 'Registered')
-            ON CONFLICT (visit_id, user_id) DO UPDATE SET
+            INSERT INTO visit_registrations (id, visit_id, user_id, rsvp_status)
+            VALUES (%s, %s, %s, 'Registered')
+            ON DUPLICATE KEY UPDATE
                 rsvp_status = 'Registered',
                 registered_at = NOW();
-        """, (v_id, current_user["id"]))
+        """, (str(uuid.uuid4()), v_id, current_user["id"]))
 
     return {"status": "success", "message": "RSVP confirmed for industrial visit."}
 
@@ -263,7 +263,7 @@ def cancel_visit_rsvp(visit_id: str, current_user: dict = Depends(require_studen
 
     now = datetime.datetime.now(datetime.timezone.utc)
     with get_db() as cur:
-        cur.execute("SELECT rsvp_deadline, status FROM public.industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
+        cur.execute("SELECT rsvp_deadline, status FROM industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
         visit = cur.fetchone()
         if not visit:
             raise HTTPException(status_code=404, detail="Visit not found.")
@@ -274,14 +274,15 @@ def cancel_visit_rsvp(visit_id: str, current_user: dict = Depends(require_studen
             if now > deadline:
                 raise HTTPException(status_code=400, detail="RSVP cancellation deadline has passed.")
 
-        cur.execute("""
-            UPDATE public.visit_registrations
-            SET rsvp_status = 'Cancelled'
-            WHERE visit_id = %s AND user_id = %s
-            RETURNING id;
-        """, (v_id, current_user["id"]))
+        cur.execute("SELECT id FROM visit_registrations WHERE visit_id = %s AND user_id = %s;", (v_id, current_user["id"]))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Registration not found.")
+
+        cur.execute("""
+            UPDATE visit_registrations
+            SET rsvp_status = 'Cancelled'
+            WHERE visit_id = %s AND user_id = %s;
+        """, (v_id, current_user["id"]))
 
     return {"status": "success", "message": "Visit RSVP cancelled."}
 
@@ -296,12 +297,12 @@ def get_visit_registrations(visit_id: str, current_user: dict = Depends(require_
     with get_db() as cur:
         cur.execute("""
             SELECT vr.*, u.full_name, u.email, b.code AS branch_code, sar.study_year
-            FROM public.visit_registrations vr
-            JOIN public.industrial_visits iv ON iv.id = vr.visit_id
-            JOIN public.users u ON u.id = vr.user_id
-            LEFT JOIN public.student_academic_records sar
+            FROM visit_registrations vr
+            JOIN industrial_visits iv ON iv.id = vr.visit_id
+            JOIN users u ON u.id = vr.user_id
+            LEFT JOIN student_academic_records sar
                 ON sar.user_id = vr.user_id AND sar.academic_year_id = iv.academic_year_id
-            LEFT JOIN public.branches b ON b.id = sar.branch_id
+            LEFT JOIN branches b ON b.id = sar.branch_id
             WHERE vr.visit_id = %s
             ORDER BY u.full_name ASC;
         """, (v_id,))
@@ -343,7 +344,7 @@ def mark_visit_attendance(
             if e.attendance_status not in ("Pending", "Present", "Absent"):
                 raise HTTPException(status_code=400, detail="Invalid attendance_status.")
             cur.execute("""
-                UPDATE public.visit_registrations
+                UPDATE visit_registrations
                 SET attendance_status = %s, feedback = COALESCE(%s, feedback)
                 WHERE visit_id = %s AND user_id = %s;
             """, (e.attendance_status, e.feedback, v_id, e.user_id))
@@ -364,14 +365,14 @@ def bulk_assign_visit(
 
     assigned = 0
     with get_db() as cur:
-        cur.execute("SELECT max_capacity FROM public.industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
+        cur.execute("SELECT max_capacity FROM industrial_visits WHERE id = %s FOR UPDATE;", (v_id,))
         visit = cur.fetchone()
         if not visit:
             raise HTTPException(status_code=404, detail="Visit not found.")
 
         max_cap = visit.get("max_capacity")
         cur.execute("""
-            SELECT COUNT(*) AS cnt FROM public.visit_registrations
+            SELECT COUNT(*) AS cnt FROM visit_registrations
             WHERE visit_id = %s AND rsvp_status = 'Registered';
         """, (v_id,))
         current_cnt = int(cur.fetchone()["cnt"] or 0)
@@ -384,12 +385,10 @@ def bulk_assign_visit(
             except ValueError:
                 continue
             cur.execute("""
-                INSERT INTO public.visit_registrations (visit_id, user_id, rsvp_status)
-                VALUES (%s, %s, 'Registered')
-                ON CONFLICT (visit_id, user_id) DO NOTHING
-                RETURNING id;
-            """, (v_id, u_uuid))
-            if cur.fetchone():
+                INSERT IGNORE INTO visit_registrations (id, visit_id, user_id, rsvp_status)
+                VALUES (%s, %s, %s, 'Registered');
+            """, (str(uuid.uuid4()), v_id, u_uuid))
+            if cur.rowcount > 0:
                 assigned += 1
                 current_cnt += 1
 

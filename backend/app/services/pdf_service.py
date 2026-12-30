@@ -1,22 +1,23 @@
 import io
 import hashlib
 import datetime
-from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable, Table, TableStyle
+from reportlab.platypus import SimpleDocTemplate, Spacer, HRFlowable, Table, TableStyle
+
+from .pdf_text import escape_pdf_text, shaped_paragraph as Paragraph
 
 
 def _p(text: str | None) -> str:
-    return escape(str(text or ""))
+    return escape_pdf_text(str(text or ""))
 
 
 def generate_ats_resume_pdf(payload: dict) -> bytes:
     """
     Server-side ATS Resume PDF Generator (Loopholes 1.4 & 1.5).
-    Pulls verified academic marks from PostgreSQL/snapshot and clearly separates
+    Pulls verified academic marks from the database or application snapshot and clearly separates
     Portal-Assessed Verified Skills from Additional Self-Reported Skills.
     """
     buf = io.BytesIO()

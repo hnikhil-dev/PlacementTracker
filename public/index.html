@@ -4,133 +4,53 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login – Placement Tracker</title>
-
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <title>Sign in – Placement Portal</title>
     <link rel="stylesheet" href="css/style.css">
-
-    <style>
-        .hidden {
-            display: none !important;
-        }
-
-        .error-text {
-            color: #e74c3c;
-            font-size: 0.88rem;
-            margin-top: 10px;
-            text-align: center;
-            font-weight: 500;
-            background: #fef2f2;
-            border: 1px solid #fca5a5;
-            border-radius: 8px;
-            padding: 10px 14px;
-        }
-
-        .input-icon-wrap {
-            position: relative;
-        }
-
-        .input-icon-wrap i {
-            position: absolute;
-            left: 14px;
-            top: 50%;
-            transform: translateY(-50%);
-            color: #9ca3af;
-            font-size: 0.9rem;
-            pointer-events: none;
-        }
-
-        .input-icon-wrap .form-input {
-            padding-left: 42px;
-        }
-    </style>
 </head>
 
 <body>
-
     <div class="auth-container">
-
-        <!-- ===== LEFT BRANDING PANEL ===== -->
-        <div class="auth-left-panel">
-            <div class="auth-left-brand">
-                <i class="fas fa-graduation-cap"></i>
-                <span>Placement Tracker</span>
+        <header class="auth-masthead">
+            <div class="auth-masthead-inner">
+                <a class="auth-brand" href="index.html">Placement Portal</a>
+                <span class="auth-department">Training &amp; Placement Cell</span>
             </div>
-            <h2>Track every opportunity, land your dream role.</h2>
-            <ul class="auth-features">
-                <li><i class="fas fa-check-circle"></i> Browse internships &amp; full-time jobs in one place</li>
-                <li><i class="fas fa-check-circle"></i> AI-powered skill gap analysis &amp; learning plans</li>
-                <li><i class="fas fa-check-circle"></i> Earn verified skill badges with AI assessments</li>
-                <li><i class="fas fa-check-circle"></i> Real-time application status tracking</li>
-            </ul>
-            <div class="auth-stat-row">
-                <div class="auth-stat-item">
-                    <span class="num">500+</span>
-                    <span class="lbl">Opportunities</span>
-                </div>
-                <div class="auth-stat-item">
-                    <span class="num">95%</span>
-                    <span class="lbl">Placement Rate</span>
-                </div>
-                <div class="auth-stat-item">
-                    <span class="num">200+</span>
-                    <span class="lbl">Companies</span>
-                </div>
-            </div>
-        </div>
+        </header>
+        <main class="auth-main">
+            <section class="auth-card">
+                <header class="auth-header">
+                    <h1>Sign in</h1>
+                    <p>Use your college email address.</p>
+                </header>
 
-        <!-- ===== RIGHT FORM PANEL ===== -->
-        <div class="auth-right-panel">
-            <div class="auth-card">
-
-                <div class="auth-header">
-                    <div
-                        style="width:54px;height:54px;background:var(--navy);border-radius:12px;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;font-size:1.45rem;color:var(--primary-light);">
-                        <i class="fas fa-graduation-cap"></i>
-                    </div>
-                    <h1>Welcome back!</h1>
-                    <p>Login to access your placement dashboard</p>
-                </div>
-
-                <form id="loginForm" style="text-align: left;">
+                <form id="loginForm">
 
                     <div class="form-group">
-                        <label class="form-label">Email Address</label>
-                        <div class="input-icon-wrap">
-                            <i class="fas fa-envelope"></i>
-                            <input type="email" id="email" class="form-input" placeholder="student@college.edu"
-                                required>
-                        </div>
+                        <label class="form-label" for="email">Email address</label>
+                        <input type="email" id="email" class="form-input" autocomplete="username" placeholder="student@college.edu"
+                            required>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Password</label>
-                        <div class="input-icon-wrap">
-                            <i class="fas fa-lock"></i>
-                            <input type="password" id="password" class="form-input" placeholder="••••••••" required>
-                        </div>
+                        <label class="form-label" for="password">Password</label>
+                        <input type="password" id="password" class="form-input" autocomplete="current-password" required>
                     </div>
 
-                    <button type="submit" class="btn btn-primary"
-                        style="width:100%;justify-content:center;padding:0.85rem;font-size:0.95rem;margin-top:0.5rem;">
-                        <span id="btnText">Login</span>
-                        <i id="loader" class="fas fa-circle-notch fa-spin hidden"></i>
+                    <button type="submit" class="btn btn-primary auth-submit">
+                        <span id="btnText">Sign in</span>
+                        <span id="loader" class="auth-spinner hidden" aria-hidden="true"></span>
                     </button>
 
-                    <p id="errorMsg" class="error-text hidden"></p>
+                    <p id="errorMsg" class="error-text hidden" role="alert"></p>
 
                 </form>
 
                 <div class="auth-links">
-                    <a href="register.html"><i class="fas fa-user-plus" style="margin-right:5px;"></i>Create Account</a>
-                    <a href="reset-password.html" style="color:var(--text-muted);">Forgot Password?</a>
+                    <a href="register.html">Student registration</a>
+                    <a href="reset-password.html">Forgot password?</a>
                 </div>
-
-            </div>
-        </div>
-
+            </section>
+        </main>
     </div>
 
     <script src="js/config.js"></script>

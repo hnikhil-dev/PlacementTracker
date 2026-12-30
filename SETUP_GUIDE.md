@@ -1,180 +1,110 @@
-# 🚀 Complete Setup & Client Handover Guide
-### Smart Student Placement Tracker (FastAPI + Supabase)
+# Complete Setup & Client Handover Guide
+### Smart Student Placement Tracker (FastAPI + Local MySQL)
 
-Welcome! This guide explains **everything** needed to set up and run the Smart Placement Tracker from scratch—even on a brand new laptop with **zero tools installed**, no Python, and no existing database.
-
----
-
-## ⚡ Quick Summary (The 3-Minute Routine)
-
-If you are on Windows, the launcher script (`run.bat`) is **fully autonomous**:
-1. **Double-click `run.bat`**.
-2. If Python is missing, it **automatically downloads and installs Python** for you.
-3. It creates an isolated virtual environment (`.venv`) and installs all dependencies.
-4. It detects if `.env` needs your database link and guides you to paste it.
-5. It **automatically creates all database tables, 160+ skills, and default admin**.
-6. It automatically opens your browser to `http://localhost:3000`.
+Welcome! This guide explains **everything** needed to set up and run the Smart Placement Tracker locally on your college server or workstation with **zero cloud database dependencies**.
 
 ---
 
-## 📋 Step-by-Step Setup Guide
+## Quick Summary
+
+If you are on Linux/macOS (`./run.sh`) or Windows (`run.bat`):
+1. Ensure **MySQL 8.x** is installed and running locally with a `placement_tracker` database.
+2. Configure your local MySQL credentials in `.env` (or copy `.env.example` to `.env`).
+3. Run `./run.sh` (Linux/macOS) or double-click `run.bat` (Windows).
+4. The launcher creates `.venv`, installs dependencies, runs `mysql_setup.sql` automatically, seeds 150+ skills, default branches, active academic year `2026-27`, and default officer accounts, and opens the portal at `http://localhost:8080/index.html`.
 
 ---
 
-### Step 1: Create a Free Supabase Database (Takes 2 Minutes)
+## Step-by-Step Local Setup Guide
 
-The project uses **Supabase** (an open-source cloud PostgreSQL database). A free tier account is completely free and requires no credit card.
+### Step 1: Install Local MySQL 8.x
 
-1. **Sign Up:**
-   - Go to [https://supabase.com](https://supabase.com) and click **Start your project** (or Log In with GitHub / Google / Email).
-2. **Create New Project:**
-   - In the Supabase Dashboard, click **New project**.
-   - Choose your Organization.
-   - **Name:** Enter `placement-tracker` (or any name you like).
-   - **Database Password:** Enter a strong password (e.g., `MyPlacementDb2026!`).  
-     ⚠️ **CRITICAL:** Write down or copy this password! You will need it in your connection string.
-   - **Region:** Choose the region closest to you (e.g., `South Asia (Mumbai)` or `Central EU`).
-   - Click **Create new project**. Supabase will spend ~60 seconds setting up your database.
+#### Ubuntu / Debian Linux
+```bash
+sudo apt update && sudo apt install -y mysql-server
+sudo systemctl enable --now mysql
+```
+
+#### Windows / macOS
+Install MySQL Community Server 8.x from the official MySQL installer or `brew install mysql` on macOS, and ensure the `mysql` service is running on port `3306`.
 
 ---
 
-### Step 2: Copy Your Database Connection String (`DATABASE_URL`)
+### Step 2: Create the Local Database & App User
 
-Once your Supabase project shows **Active**:
+Run this once in your MySQL root prompt (`sudo mysql` on Linux):
 
-1. In the left-hand sidebar, click the **Settings (gear icon ⚙️)** at the very bottom.
-2. Under "Project Settings", click **Database**.
-3. Scroll down to the **Connection string** section.
-4. Click on the **URI** tab.
-5. You will see a connection string like this:
-   ```text
-   postgresql://postgres.[PROJECT-REF]:[YOUR-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:6543/postgres
-   ```
-   *(Or direct mode: `postgresql://postgres:[YOUR-PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres`)*
-6. Copy this string and replace `[YOUR-PASSWORD]` with the password you created in Step 1.
-   > **Example:**  
-   > If your password was `Pass1234!` and host was `aws-0.pooler.supabase.com`, your URL is:  
-   > `postgresql://postgres.xyz:Pass1234!@aws-0.pooler.supabase.com:6543/postgres`
+```sql
+CREATE DATABASE IF NOT EXISTS placement_tracker
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'placement_user'@'localhost' IDENTIFIED BY '<your-mysql-password>';
+GRANT ALL PRIVILEGES ON placement_tracker.* TO 'placement_user'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+*(Change `'<your-mysql-password>'` to your preferred institutional password.)*
 
 ---
 
-### Step 3: Copy Your API Keys (`SUPABASE_URL` & `SUPABASE_KEY`)
+### Step 3: Configure the `.env` File
 
-1. Still in **Project Settings (⚙️)**, click **API** in the sidebar.
-2. Find **Project URL**:
-   - Copy the URL (looks like: `https://xxxxxxxxxxxxxxxx.supabase.co`).
-3. Find **Project API keys**:
-   - Copy the `anon` (public) key OR the `service_role` (secret) key.
-
----
-
-### Step 4: Create the Storage Bucket for PDF Resumes
-
-To allow students to upload and download PDF resumes:
-
-1. In the left sidebar of Supabase, click **Storage (folder icon 📁)**.
-2. Click **New bucket**.
-3. **Bucket Name:** Type exactly `resumes` (all lowercase).
-4. **Public Bucket:** Toggle the switch **ON** (Public).
-5. Click **Save bucket**.
-
----
-
-### Step 5: Configure the `.env` File
-
-In the project folder:
-1. Make a copy of `.env.example` and name it `.env` (or let `run.bat` create it automatically).
-2. Open `.env` in Notepad.
-3. Fill in the values you copied in Steps 2 & 3:
+Copy `.env.example` to `.env` and fill in your local MySQL settings:
 
 ```ini
-PORT=3000
+PORT=8080
 ENVIRONMENT=production
 
-# 1. Your Supabase PostgreSQL Connection String (from Step 2)
-DATABASE_URL=postgresql://postgres.yourproject:YourPassword123@aws-0-ap-south-1.pooler.supabase.com:6543/postgres
+DB_HOST=localhost
+DB_PORT=3306
+DB_NAME=placement_tracker
+DB_USER=placement_user
+DB_PASS=<your-mysql-password>
+DB_CHARSET=utf8mb4
 
-# 2. Your Supabase API Credentials (from Step 3)
-SUPABASE_URL=https://yourproject.supabase.co
-SUPABASE_KEY=your_actual_supabase_api_key_here
-SUPABASE_BUCKET=resumes
+LOCAL_STORAGE_DIR=uploads/resumes
 
-# 3. Security Secret (Keep this default or generate your own)
 JWT_SECRET=placement_tracker_jwt_super_secure_random_production_key_2026_xyz987
 
-# 4. Optional: Gemini AI key (can leave blank - offline question bank works automatically!)
+# Optional: leave blank for 100% offline 17-subject quiz bank
 GEMINI_API_KEY=
 ```
-4. Save the file (`Ctrl + S`) and close Notepad.
 
 ---
 
-### Step 6: Launch the Application
+### Step 4: Launch the Application
 
-#### On Windows:
-Simply **double-click `run.bat`**.
-
-What happens automatically:
-1. **Python Check:** If Python is not on your machine, `run.bat` automatically installs Python 3.11 silently via Windows Package Manager / official Python installer.
-2. **Environment:** Creates an isolated `.venv` folder.
-3. **Packages:** Runs `pip install -r backend/requirements.txt`.
-4. **Database Auto-Bootstrapping:** The backend connects to Supabase, checks if tables exist, and automatically creates:
-   - `users` table
-   - `skills` table (pre-seeded with 160+ industry skills)
-   - `internships` table (pre-seeded with 5 top company postings: Google, Microsoft, Amazon, Meta, TCS)
-   - `applications` table
-   - `quiz_attempts` table
-   - `user_skills` table
-   - Row Level Security (RLS) security policies
-   - Default Administrator account
-5. **Browser:** Automatically launches `http://localhost:3000/index.html`.
-
-#### On macOS / Linux:
-Open your terminal in the project folder and run:
+#### On Linux / macOS:
 ```bash
 chmod +x run.sh
 ./run.sh
 ```
 
----
+#### On Windows:
+Double-click `run.bat`.
 
-## 🔑 Default Login Credentials
-
-Once the application opens:
-
-### 1. Training & Placement Officer (Admin Portal)
-- **URL:** [http://localhost:3000/admin.html](http://localhost:3000/admin.html)
-- **Email:** `admin@placementtracker.com`
-- **Password:** `Admin@123`
-- **Capabilities:** Post new drives, review student resumes, approve/shortlist applicants, give written feedback, view live cohort rankings.
-
-### 2. Student Portal
-- **URL:** [http://localhost:3000/register.html](http://localhost:3000/register.html)
-- **Registration:** Students register with their college email, branch, and CGPA.
-- **Capabilities:** Upload resume PDF (auto-scans skills), take 5-question quizzes to earn verified badges, view real-time match percentages against drives, and apply in 1-click.
+What happens automatically:
+1. Creates an isolated Python virtual environment (`.venv`).
+2. Installs packages from `backend/requirements.txt` (`FastAPI`, `Uvicorn`, `PyMySQL`, `ReportLab`, etc.).
+3. Connects to local MySQL and runs `mysql_setup.sql` to create all 21 tables, indexes, branches, and 150+ skills.
+4. Creates default `admin` and `exam_section` accounts and seeds initial placement drives.
+5. Stores uploaded PDFs locally under `uploads/resumes/` (served at `/uploads/resumes/...`).
 
 ---
 
-## 🛠️ Frequently Asked Questions & Troubleshooting
+## Default Login Credentials
 
-### Q1: What if Python is not installed or not in PATH on my client's laptop?
-**Answer:** `run.bat` handles this automatically. It searches standard Windows directories (`AppData\Local\Programs\Python`, `Program Files\Python`), checks the `py` launcher, and if completely missing, downloads and installs Python 3.11 with `PrependPath=1`. Zero manual configuration required.
+- **T&P Officer (Admin Portal):** `http://localhost:8080/admin.html` — `admin@placementtracker.com` / `Admin@123`
+- **Exam Section Portal:** `http://localhost:8080/exam.html` — `exam@placementtracker.com` / `Exam@123`
+- **Student Portal:** Register via `http://localhost:8080/register.html`
 
-### Q2: What if the database tables are not showing up in Supabase?
-**Answer:** Our backend includes an **Automated Self-Bootstrapper** (`backend/app/init_db.py`). The moment `run.bat` starts, it runs `supabase_setup.sql` on your Supabase instance.  
-*Manual alternative:* If you ever want to run the SQL yourself:
-1. Open Supabase Dashboard -> **SQL Editor** (terminal icon in left menu).
-2. Click **New query**.
-3. Open `supabase_setup.sql` from the project folder, copy all contents, paste it into the editor, and click **Run**.
+> Change default officer passwords immediately after first login in production.
 
-### Q3: What if port 3000 is already in use by another software?
-**Answer:** Open `.env` and change `PORT=3000` to `PORT=8080` (or `5000`). Save and re-run `run.bat`. The launcher and frontend dynamically adapt to whichever port you configure.
+---
 
-### Q4: Does this project require an active Google Gemini AI key to work?
-**Answer:** No! While you can paste a free Gemini API key into `GEMINI_API_KEY` for dynamic generative questions, the backend has a built-in **Offline Question Bank Engine** covering 15+ major domains (Python, Java, React, SQL, Cloud, Docker, DSA). Quizzes and badge evaluations will work 100% reliably even with no internet or zero AI quota.
+## Troubleshooting
 
-### Q5: Can this be deployed online to the cloud?
-**Answer:** Yes! You can push this repository to GitHub and deploy to Render, Railway, or AWS in under 3 minutes:
-- **Build Command:** `pip install -r backend/requirements.txt`
-- **Start Command:** `python backend/run.py`
-- Add your environment variables in the cloud dashboard.
+- **MySQL Connection Refused:** Verify `sudo systemctl status mysql` is `active` and `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME` match `.env`.
+- **Port Already in Use:** Change `PORT=8080` in `.env` to any free port (e.g., `3000` or `8000`) and restart.
+- **Offline Operation:** Leaving `GEMINI_API_KEY` and `EMAIL_*` blank is fully supported; quizzes automatically use the built-in 17-subject question bank.

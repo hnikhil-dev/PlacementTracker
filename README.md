@@ -1,12 +1,12 @@
 # Smart Student Placement Manager (AI-Powered)
-### Python FastAPI & Supabase Enterprise Edition
+### Python FastAPI & Local MySQL Enterprise Edition
 
-An enterprise-grade, AI-powered placement and internship tracker platform. The application is built with a high-performance **Python FastAPI** backend, connects to a **Supabase PostgreSQL** database, utilizes **Supabase Storage** for PDF resume uploads, and integrates with **Google Gemini AI** for automated skill badging and personalized 30-day learning curricula.
+An enterprise-grade, college-wide placement and internship tracker platform. The application is built with a high-performance **Python FastAPI** backend, connects to a **local MySQL 8.x** database, utilizes **local disk storage** (`uploads/resumes/`) for PDF uploads, generates server-side **ReportLab ATS Resume PDFs**, and includes an offline 17-subject quiz bank (with optional **Google Gemini AI** support).
 
-The frontend is a premium, responsive **Glassmorphism UI** served directly by the FastAPI web server.
+The frontend is a responsive **Navy & Emerald ERP UI** served directly by the FastAPI web server.
 
-> 💡 **First time setting up? Cloning from GitHub?**  
-> Check out the complete step-by-step beginner guide: **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for 3-minute Supabase setup and 1-click Windows launch instructions!
+> **First time setting up?**
+> Check out **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for step-by-step local MySQL setup and 1-click launch instructions!
 
 ---
 
@@ -27,8 +27,8 @@ The frontend is a premium, responsive **Glassmorphism UI** served directly by th
 The application is structured as a single, cohesive deployment:
 *   **Python FastAPI Backend (`backend/`)**: Exposes clean, JWT-secured REST APIs under `/api/*`, provides interactive Swagger UI at `/docs`, and serves static web pages and assets (`public/`).
 *   **Static Glassmorphism Frontend (`public/`)**: Modern UI featuring responsive views for students (`dashboard.html`), placement officers (`admin.html`), registration, login, and password recovery.
-*   **Database (Supabase PostgreSQL)**: Relational data model mapping students, internships, applications, and skill quizzes using native UUID primary/foreign keys.
-*   **Storage (Supabase Storage)**: A dedicated `resumes` bucket safely storing student resume PDFs with secure direct links.
+*   **Database (Local MySQL 8.x)**: Relational data model mapping academic years, branches, exam-verified academic records, drives, applications, assessments, training, visits, CRM, and audit logs.
+*   **Storage (Local Disk Storage)**: Dedicated local `uploads/resumes/` directory (`LOCAL_STORAGE_DIR`) serving PDF files directly with path-traversal protection, alongside server-generated ReportLab ATS resumes.
 *   **AI (Google Gemini)**: Generates dynamic skill-verification multiple-choice quizzes and tailored 30-day learning roadmaps (with YouTube and tutorial references) based on skill gap analysis. Includes an offline fallback question engine for 15+ technologies.
 *   **Resume Parser**: Automated PDF text extraction (`pypdf`) and regex skill matcher cross-referenced against the master skills catalog.
 
@@ -37,7 +37,7 @@ The application is structured as a single, cohesive deployment:
 ## Technology Stack
 
 *   **Backend**: Python 3.9+, FastAPI, Uvicorn (ASGI server), Pydantic v2
-*   **Database**: PostgreSQL / Supabase, `psycopg2` threaded connection pooling
+*   **Database**: Local MySQL 8.x, `PyMySQL` threaded connection pooling
 *   **Security**: Stateless JWT (`python-jose`), BCrypt password hashing (10 salt rounds)
 *   **Frontend**: HTML5, CSS3 (Glassmorphism design system), Vanilla ES6 JavaScript (Fetch API client)
 *   **AI Integration**: Google Gemini AI (Pro & Flash models) with offline local MCQ question banks
@@ -54,16 +54,19 @@ Create a `.env` file in the root folder of the project (or copy `.env.example`).
 # Server Port (Default: 3000 or 8080)
 PORT=3000
 
-# Database Connection (Supabase PostgreSQL)
-DATABASE_URL="postgresql://postgres.your_project_ref:your_password@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"
+# Local MySQL Database Connection
+DB_HOST=localhost
+DB_PORT=3306
+DB_NAME=placement_tracker
+DB_USER=placement_user
+DB_PASS=your_mysql_password
+DB_CHARSET=utf8mb4
 
-# Supabase Storage & Key Credentials
-SUPABASE_URL="https://your_project_ref.supabase.co"
-SUPABASE_KEY="your_supabase_service_role_key"
-SUPABASE_BUCKET="resumes"
+# Local Disk Storage
+LOCAL_STORAGE_DIR=uploads/resumes
 
 # Security (JWT Signature Secret - min 32 characters)
-JWT_SECRET="f0141710-2155-479a-8864-7989e837b9e4"
+JWT_SECRET="<generate-strong-32-char-random-secret>"
 
 # Google Gemini AI Key (from Google AI Studio)
 GEMINI_API_KEY="your_gemini_api_key_here"
@@ -83,7 +86,7 @@ EMAIL_PASS="your_smtp_app_password"
 ## Automatic Database Initialization
 
 The backend features **Automatic Self-Bootstrapping**:
-1. When you start the application with a fresh Supabase database, it automatically executes `supabase_setup.sql` to create all required tables (`users`, `skills`, `internships`, `applications`, `quiz_attempts`), constraints, and indexes.
+1. When you start the application with a fresh MySQL database, it automatically executes `mysql_setup.sql` to create all 21 required tables, constraints, and indexes.
 2. It seeds the master catalog of 160+ industry skills.
 3. If no administrator exists, it automatically provisions the default administrator account.
 4. If no internships are found, it seeds initial job postings from Google, Microsoft, Amazon, Meta, and TCS.
@@ -184,16 +187,16 @@ placement-tracker/
 │   │   │   ├── eligibility_service.py# 3-gate eligibility engine, PRI, notifications
 │   │   │   ├── pdf_service.py        # ReportLab PDF dossier generator
 │   │   │   ├── rate_limit.py         # In-memory sliding-window rate limiter
-│   │   │   ├── storage_service.py    # Supabase Storage PDF uploader
+│   │   │   ├── storage_service.py    # Local disk PDF storage manager
 │   │   │   └── email_service.py      # SMTP password reset mailer
 │   │   ├── auth.py                   # JWT security, revocation & BCrypt utilities
 │   │   ├── config.py                 # Environment, security checks & URL parser
-│   │   ├── database.py               # PostgreSQL health-checked pooling & normalization
+│   │   ├── database.py               # MySQL health-checked pooling & normalization
 │   │   ├── init_db.py                # Database self-bootstrapping & seeder
 │   │   └── main.py                   # FastAPI app, /api/health, static routes, CORS
 │   ├── run.py                        # Server launch script
 │   └── requirements.txt              # Python package dependencies
-├── public/                           # Static Frontend Glassmorphism UI
+├── public/                           # Static Frontend UI
 │   ├── css/                          # Custom design stylesheets
 │   ├── js/                           # Frontend controllers (auth, dashboard, exam, admin, config)
 │   ├── index.html                    # Student, Exam Section & Admin Login
@@ -202,7 +205,7 @@ placement-tracker/
 │   ├── exam.html                     # Exam Section Portal (Official Marks & Track Gate)
 │   ├── admin.html                    # T&P Officer Portal (Rankings, Drives, User Admin)
 │   └── reset-password.html           # Password Recovery
-├── supabase_setup.sql                # Complete Supabase DDL & seed script
+├── mysql_setup.sql                   # Complete MySQL 8.x DDL & seed script
 ├── run.bat                           # Super-smart Windows launcher
 ├── run.sh                            # macOS/Linux launcher
 ├── Dockerfile                        # Multi-arch Docker container specification

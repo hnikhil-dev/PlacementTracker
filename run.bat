@@ -4,7 +4,7 @@ title Smart Placement Tracker - Startup Runner
 
 echo ======================================================================
 echo           SMART PLACEMENT TRACKER - ENTERPRISE LAUNCHER
-echo           Tech Stack: Python FastAPI + Supabase PostgreSQL
+echo           Tech Stack: Python FastAPI + Local MySQL
 echo ======================================================================
 echo.
 
@@ -27,7 +27,7 @@ if not exist .env (
 REM Check if .env contains unconfigured placeholders
 set "NEEDS_SETUP=0"
 if exist .env (
-    findstr /i /c:"<your-password>" /c:"<project-ref>" .env >nul 2>&1
+    findstr /i /c:"<your-mysql-password>" .env >nul 2>&1
     if !ERRORLEVEL! equ 0 set "NEEDS_SETUP=1"
 )
 
@@ -36,7 +36,7 @@ if "!NEEDS_SETUP!"=="1" (
     echo          FIRST-TIME SETUP: DATABASE CONFIGURATION REQUIRED
     echo ======================================================================
     echo  It looks like this project was freshly cloned or .env is not configured!
-    echo  Smart Placement Tracker needs your free Supabase database credentials.
+    echo  Smart Placement Tracker needs your local MySQL database credentials.
     echo.
     echo  [1] Open .env in Notepad to enter your credentials (Recommended)
     echo  [2] View the step-by-step Setup Guide (opens Documentation in browser)
@@ -47,7 +47,7 @@ if "!NEEDS_SETUP!"=="1" (
     if "!SETUP_CHOICE!"=="1" (
         echo.
         echo [INFO] Opening .env in Notepad...
-        echo Please paste your Supabase DATABASE_URL, SUPABASE_URL, and SUPABASE_KEY.
+        echo Please set your local MySQL DB_HOST, DB_NAME, DB_USER, and DB_PASS.
         echo When done, press Ctrl+S to save and close Notepad to continue.
         notepad .env
         echo.
@@ -249,7 +249,7 @@ if %ERRORLEVEL% neq 0 (
     echo.
     echo ======================================================================
     echo [ERROR] Application server stopped or encountered an error.
-    echo Please verify your Supabase database connection details in .env.
+    echo Please verify your local MySQL database connection details in .env.
     echo ======================================================================
     echo.
     pause

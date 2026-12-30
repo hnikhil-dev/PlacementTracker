@@ -9,7 +9,7 @@ document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
     const loader = document.getElementById('loader');
     const errorMsg = document.getElementById('errorMsg');
 
-    setLoading(true, btnText, loader, errorMsg, 'Logging in...');
+    setLoading(true, btnText, loader, errorMsg, 'Signing in…');
 
     try {
         const response = await fetch(`${API_BASE_URL}/auth/login`, {
@@ -33,10 +33,10 @@ document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
                 window.location.href = 'dashboard.html';
             }
         } else {
-            throw new Error(getErrorMessage(data, 'Login failed. Please check your credentials.'));
+            throw new Error(getErrorMessage(data, 'Unable to sign in. Check your email address and password.'));
         }
     } catch (err) {
-        showError(err.message, btnText, loader, errorMsg, 'Login');
+        showError(err.message, btnText, loader, errorMsg, 'Sign in');
     }
 });
 
@@ -49,15 +49,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const json = await safeJson(res);
         const branches = Array.isArray(json.data) ? json.data : [];
         if (branches.length > 0) {
-            branchSel.innerHTML = '<option value="">-- Select Branch --</option>' +
+            branchSel.innerHTML = '<option value="">Select a branch</option>' +
                 branches.map(b => `<option value="${b.id}">${b.code} – ${b.name}</option>`).join('');
         } else {
             branchSel.removeAttribute('required');
-            branchSel.innerHTML = '<option value="">Default Branch (Auto-assigned)</option>';
+            branchSel.innerHTML = '<option value="">Default branch (assigned automatically)</option>';
         }
     } catch (_) {
         branchSel.removeAttribute('required');
-        branchSel.innerHTML = '<option value="">Default Branch (Auto-assigned)</option>';
+        branchSel.innerHTML = '<option value="">Default branch (assigned automatically)</option>';
     }
 });
 
@@ -79,7 +79,7 @@ document.getElementById('registerForm')?.addEventListener('submit', async (e) =>
     const loader = document.getElementById('regLoader');
     const errorMsg = document.getElementById('regErrorMsg');
 
-    setLoading(true, btnText, loader, errorMsg, 'Creating Account...');
+    setLoading(true, btnText, loader, errorMsg, 'Creating account…');
 
     try {
         const response = await fetch(`${API_BASE_URL}/auth/register`, {
@@ -100,13 +100,13 @@ document.getElementById('registerForm')?.addEventListener('submit', async (e) =>
         const data = await safeJson(response);
 
         if (response.ok) {
-            alert("Registration Successful! Please login and complete your Academic Marks & Consent in My Profile.");
+            alert("Account created. Sign in and complete your academic records and consent in My Profile.");
             window.location.href = 'index.html';
         } else {
             throw new Error(getErrorMessage(data, 'Registration failed. Please check your details.'));
         }
     } catch (err) {
-        showError(err.message, btnText, loader, errorMsg, 'Create Account');
+        showError(err.message, btnText, loader, errorMsg, 'Create account');
     }
 });
 

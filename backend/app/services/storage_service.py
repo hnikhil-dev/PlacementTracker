@@ -1,38 +1,50 @@
 import logging
-import requests
-from app.config import SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET
+import re
+from pathlib import Path
+from app.config import LOCAL_STORAGE_DIR
 
 logger = logging.getLogger("placement-tracker.storage")
 
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_filename(file_name: str) -> str:
+    base = Path(file_name).name
+    cleaned = _SAFE_NAME_RE.sub("_", base).strip("._")
+    if not cleaned:
+        cleaned = "resume.pdf"
+    if not cleaned.lower().endswith(".pdf"):
+        cleaned += ".pdf"
+    return cleaned
+
+
+def get_local_resume_path(file_name: str) -> Path:
+    """Resolve a safe path inside LOCAL_STORAGE_DIR, preventing directory traversal."""
+    LOCAL_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = _safe_filename(file_name)
+    target = (LOCAL_STORAGE_DIR / safe).resolve()
+    root = LOCAL_STORAGE_DIR.resolve()
+    if root not in target.parents:
+        raise ValueError("Invalid storage file path.")
+    return target
+
+
 def upload_resume_pdf(file_name: str, file_bytes: bytes) -> str:
     """
-    Uploads raw PDF bytes to Supabase Storage.
-    Returns the public download URL.
+    Saves raw PDF bytes to local disk storage (LOCAL_STORAGE_DIR).
+    Returns the local relative download URL served by FastAPI.
     """
-    upload_url = f"{SUPABASE_URL}/storage/v1/object/{SUPABASE_BUCKET}/{file_name}"
-    headers = {
-        "Authorization": f"Bearer {SUPABASE_KEY}",
-        "apikey": SUPABASE_KEY,
-        "Content-Type": "application/pdf"
-    }
+    target = get_local_resume_path(file_name)
+    target.write_bytes(file_bytes)
+    local_url = f"/uploads/resumes/{target.name}"
+    logger.info("Resume saved to local disk storage: %s", target)
+    return local_url
 
-    logger.info("Uploading resume to Supabase bucket '%s': %s", SUPABASE_BUCKET, file_name)
 
-    try:
-        response = requests.post(upload_url, headers=headers, data=file_bytes, timeout=15)
-        if response.status_code == 409 or "The resource already exists" in response.text:
-            logger.info("File path conflict, attempting overwrite via PUT...")
-            put_response = requests.put(upload_url, headers=headers, data=file_bytes, timeout=15)
-            if put_response.status_code not in (200, 201):
-                logger.error("Supabase PUT fallback failed: %s - %s", put_response.status_code, put_response.text)
-                raise RuntimeError(f"Failed to overwrite resume: {put_response.text}")
-        elif response.status_code not in (200, 201):
-            logger.error("Supabase upload returned error: %s - %s", response.status_code, response.text)
-            raise RuntimeError(f"Failed to upload resume: {response.text}")
-    except Exception as e:
-        logger.error("Supabase upload failed: %s", e)
-        raise e
-
-    public_url = f"{SUPABASE_URL}/storage/v1/object/public/{SUPABASE_BUCKET}/{file_name}"
-    logger.info("Resume successfully uploaded. Public URL: %s", public_url)
-    return public_url
+def delete_resume_pdf(file_name: str) -> bool:
+    """Delete a locally stored resume PDF if it exists."""
+    target = get_local_resume_path(file_name)
+    if target.exists() and target.is_file():
+        target.unlink()
+        return True
+    return False

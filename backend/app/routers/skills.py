@@ -3,7 +3,7 @@ import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from app.database import get_db, parse_skills
+from app.database import get_db, parse_skills, parse_json_col, to_json, to_utc_naive
 from app.auth import get_current_user, require_student
 from app.routers.internships import calculate_match_ratio
 
@@ -33,7 +33,7 @@ def grade_quiz_answers(questions: list[dict], answers: list[int]) -> tuple[int, 
 @router.get("/catalog")
 def get_skills_catalog(current_user: dict = Depends(get_current_user)):
     with get_db() as cur:
-        cur.execute("SELECT name FROM public.skills ORDER BY name ASC;")
+        cur.execute("SELECT name FROM skills ORDER BY name ASC;")
         rows = cur.fetchall()
     return {"status": "success", "data": [r["name"] for r in rows]}
 
@@ -53,7 +53,7 @@ def submit_quiz(
     with get_db() as cur:
         cur.execute("""
             SELECT id, user_id, skill_name, questions, expires_at, submitted
-            FROM public.quiz_sessions
+            FROM quiz_sessions
             WHERE id = %s AND user_id = %s
             FOR UPDATE;
         """, (sess_uuid, current_user["id"]))
@@ -69,15 +69,17 @@ def submit_quiz(
         if now > expires_at:
             raise HTTPException(status_code=400, detail="Quiz session has expired.")
 
-        questions = sess["questions"] if isinstance(sess["questions"], list) else []
+        questions = parse_json_col(sess["questions"], [])
+        if not isinstance(questions, list):
+            questions = []
         score, total, passed = grade_quiz_answers(questions, req.answers)
         clean_skill = sess["skill_name"].strip()
 
-        cur.execute("UPDATE public.quiz_sessions SET submitted = TRUE WHERE id = %s;", (sess_uuid,))
+        cur.execute("UPDATE quiz_sessions SET submitted = TRUE WHERE id = %s;", (sess_uuid,))
         cur.execute("""
-            INSERT INTO public.quiz_attempts (id, user_id, skill_name, score, passed, attempted_at)
+            INSERT INTO quiz_attempts (id, user_id, skill_name, score, passed, attempted_at)
             VALUES (%s, %s, %s, %s, %s, %s);
-        """, (str(uuid.uuid4()), str(current_user["id"]), clean_skill, score, passed, now))
+        """, (str(uuid.uuid4()), str(current_user["id"]), clean_skill, score, passed, to_utc_naive(now)))
 
     if not passed:
         return {
@@ -97,14 +99,14 @@ def submit_quiz(
 
     with get_db() as cur:
         cur.execute("""
-            UPDATE public.users
+            UPDATE users
             SET verified_skills = %s, skills = %s
             WHERE id = %s;
-        """, (verified, all_skills, str(current_user["id"])))
+        """, (to_json(verified), to_json(all_skills), str(current_user["id"])))
 
         cur.execute("""
             SELECT id, company_name, role_title, required_skills
-            FROM public.internships
+            FROM internships
             WHERE COALESCE(is_active, TRUE) = TRUE;
         """)
         all_jobs = cur.fetchall()
@@ -159,7 +161,7 @@ def get_quiz_history(current_user: dict = Depends(get_current_user)):
     with get_db() as cur:
         cur.execute("""
             SELECT id, skill_name, score, passed, attempted_at
-            FROM public.quiz_attempts
+            FROM quiz_attempts
             WHERE user_id = %s
             ORDER BY attempted_at DESC
             LIMIT 20;
